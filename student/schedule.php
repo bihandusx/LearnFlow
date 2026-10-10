@@ -1,501 +1,231 @@
 <?php
+/**
+ * Class schedule (student).
+ * Weekly timetable of active batches (timetable_slots), dated class
+ * sessions and the exam schedule, filterable by course and date.
+ */
 require __DIR__ . '/includes/bootstrap.php';
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-/* =========================================================
-   ACCESS CONTROL
-   ========================================================= */
-if (
-    !isset($_SESSION['user_id'], $_SESSION['role']) ||
-    $_SESSION['role'] !== 'Student'
-) {
-    header("Location: ../auth/login.php");
-    exit();
+$studentId = (int) Auth::id();
+$selectedCourse = input_int('course_id');
+$selectedDate = input('date');
+$d = DateTime::createFromFormat('Y-m-d', $selectedDate);
+if (!$d || $d->format('Y-m-d') !== $selectedDate) {
+    $selectedDate = '';
 }
 
-$studentId = (int) $_SESSION['user_id'];
-/* =========================================================
-   HELPERS
-   ========================================================= */
+$courseOptions = Db::all($conn, "
+    SELECT DISTINCT c.course_id, c.course_name
+      FROM enrollments e
+      JOIN batches b ON b.batch_id = e.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+     WHERE e.student_id = ? AND e.enrollment_status IN ('Active','Completed')
+     ORDER BY c.course_name", [$studentId]);
 
-function prettyStatus(string $status): string
-{
-    return ucwords(str_replace('_', ' ', $status));
+$slots = Db::all($conn, "
+    SELECT ts.day_of_week, ts.start_time, ts.end_time, b.batch_name, c.course_name,
+           u.fullname AS teacher_name, cr.room_name
+      FROM timetable_slots ts
+      JOIN batches b ON b.batch_id = ts.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+      JOIN enrollments e ON e.batch_id = b.batch_id AND e.student_id = ? AND e.enrollment_status = 'Active'
+      JOIN user_accounts u ON u.user_id = ts.teacher_id
+      LEFT JOIN classrooms cr ON cr.classroom_id = ts.classroom_id
+     WHERE ts.status = 'active'
+       AND (ts.effective_to IS NULL OR ts.effective_to >= CURDATE())
+       AND (? = 0 OR c.course_id = ?)
+     ORDER BY ts.day_of_week, ts.start_time", [$studentId, $selectedCourse, $selectedCourse]);
+
+$slotsByDay = [];
+foreach ($slots as $slot) {
+    $slotsByDay[(int) $slot['day_of_week']][] = $slot;
 }
 
-/* =========================================================
-   FILTERS
-   ========================================================= */
-$selectedCourse = isset($_GET['course_id']) ? (int) $_GET['course_id'] : 0;
-$selectedDate = trim($_GET['date'] ?? '');
+$classes = Db::all($conn, "
+    SELECT cs.session_id, cs.class_date, cs.start_time, cs.end_time, cs.venue, cs.topic, cs.status,
+           b.batch_name, c.course_id, c.course_name, u.fullname AS teacher_name
+      FROM class_sessions cs
+      JOIN batches b ON b.batch_id = cs.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+      JOIN enrollments e ON e.batch_id = b.batch_id AND e.student_id = ?
+           AND (e.enrollment_status = 'Active'
+                OR (e.enrollment_status = 'Completed' AND TIMESTAMP(cs.class_date, cs.end_time) <= NOW()))
+      JOIN user_accounts u ON u.user_id = cs.teacher_id
+     WHERE (? = 0 OR c.course_id = ?)
+       AND (? = '' OR cs.class_date = ?)
+     ORDER BY cs.class_date, cs.start_time",
+    [$studentId, $selectedCourse, $selectedCourse, $selectedDate, $selectedDate]);
 
-if ($selectedDate !== '') {
-    $dateObject = DateTime::createFromFormat('Y-m-d', $selectedDate);
+$exams = Db::all($conn, "
+    SELECT a.assessment_id, a.title, c.course_name, b.batch_name,
+           ex.exam_date, ex.start_time, ex.end_time, ex.venue, a.status
+      FROM assessments a
+      JOIN exams ex ON ex.exam_id = a.assessment_id
+      JOIN batches b ON b.batch_id = a.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+      JOIN enrollments e ON e.batch_id = b.batch_id AND e.student_id = ?
+           AND (e.enrollment_status = 'Active'
+                OR (e.enrollment_status = 'Completed' AND TIMESTAMP(ex.exam_date, ex.end_time) <= NOW()))
+     WHERE a.assessment_type = 'exam'
+       AND a.status IN ('published','closed')
+       AND (? = 0 OR c.course_id = ?)
+       AND (? = '' OR ex.exam_date = ?)
+     ORDER BY ex.exam_date, ex.start_time",
+    [$studentId, $selectedCourse, $selectedCourse, $selectedDate, $selectedDate]);
 
-    if (
-        !$dateObject ||
-        $dateObject->format('Y-m-d') !== $selectedDate
-    ) {
-        $selectedDate = '';
-    }
-}
-
-/* =========================================================
-   LOAD STUDENT COURSES FOR FILTER
-   ========================================================= */
-$stmt = $conn->prepare("
-    SELECT DISTINCT
-        c.course_id,
-        c.course_name
-    FROM enrollments e
-    INNER JOIN batches b
-        ON b.batch_id = e.batch_id
-    INNER JOIN courses c
-        ON c.course_id = b.course_id
-    WHERE
-        e.student_id = ?
-        AND e.enrollment_status IN ('Active', 'Completed')
-    ORDER BY c.course_name
-");
-$stmt->bind_param('i', $studentId);
-$stmt->execute();
-$courseOptions = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
-
-/* =========================================================
-   LOAD CLASS SESSIONS
-   ========================================================= */
-$sql = "
-    SELECT
-        cs.session_id,
-        cs.class_date,
-        cs.start_time,
-        cs.end_time,
-        cs.venue,
-        cs.topic,
-        cs.status,
-        b.batch_id,
-        b.batch_name,
-        c.course_id,
-        c.course_name,
-        u.fullname AS teacher_name
-    FROM class_sessions cs
-    INNER JOIN batches b
-        ON b.batch_id = cs.batch_id
-    INNER JOIN courses c
-        ON c.course_id = b.course_id
-    INNER JOIN enrollments e
-        ON e.batch_id = b.batch_id
-        AND e.student_id = ?
-        AND (
-            e.enrollment_status = 'Active'
-            OR (
-                e.enrollment_status = 'Completed'
-                AND TIMESTAMP(cs.class_date, cs.end_time) <= NOW()
-            )
-        )
-    INNER JOIN user_accounts u
-        ON u.user_id = cs.teacher_id
-    WHERE
-        (? = 0 OR c.course_id = ?)
-        AND (? = '' OR cs.class_date = ?)
-    ORDER BY
-        cs.class_date,
-        cs.start_time
-";
-
-$stmt = $conn->prepare($sql);
-$stmt->bind_param(
-    'iiiss',
-    $studentId,
-    $selectedCourse,
-    $selectedCourse,
-    $selectedDate,
-    $selectedDate
-);
-$stmt->execute();
-$classes = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
-
-/* =========================================================
-   LOAD EXAMS
-   ========================================================= */
-$sql = "
-    SELECT
-        a.assessment_id,
-        a.title,
-        c.course_id,
-        c.course_name,
-        b.batch_name,
-        ex.exam_date,
-        ex.start_time,
-        ex.end_time,
-        ex.venue,
-        a.status
-    FROM assessments a
-    INNER JOIN exams ex
-        ON ex.exam_id = a.assessment_id
-    INNER JOIN batches b
-        ON b.batch_id = a.batch_id
-    INNER JOIN courses c
-        ON c.course_id = b.course_id
-    INNER JOIN enrollments e
-        ON e.batch_id = b.batch_id
-        AND e.student_id = ?
-        AND (
-            e.enrollment_status = 'Active'
-            OR (
-                e.enrollment_status = 'Completed'
-                AND TIMESTAMP(ex.exam_date, ex.end_time) <= NOW()
-            )
-        )
-    WHERE
-        a.assessment_type = 'exam'
-        AND a.status IN ('published', 'closed')
-        AND (? = 0 OR c.course_id = ?)
-        AND (? = '' OR ex.exam_date = ?)
-    ORDER BY
-        ex.exam_date,
-        ex.start_time
-";
-
-$stmt = $conn->prepare($sql);
-$stmt->bind_param(
-    'iiiss',
-    $studentId,
-    $selectedCourse,
-    $selectedCourse,
-    $selectedDate,
-    $selectedDate
-);
-$stmt->execute();
-$exams = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
-
-/* =========================================================
-   SUMMARY COUNTS
-   ========================================================= */
 $today = date('Y-m-d');
 $now = date('Y-m-d H:i:s');
-
-$todayClasses = 0;
-$upcomingClasses = 0;
-$upcomingExams = 0;
-
+$todayClasses = $upcomingClasses = $upcomingExams = 0;
 foreach ($classes as $class) {
-    if (
-        $class['class_date'] === $today &&
-        $class['status'] !== 'cancelled'
-    ) {
+    if ($class['class_date'] === $today && $class['status'] !== 'cancelled') {
         $todayClasses++;
     }
-
-    if (
-        ($class['class_date'] . ' ' . $class['start_time']) > $now &&
-        $class['status'] === 'scheduled'
-    ) {
+    if ($class['class_date'] . ' ' . $class['start_time'] > $now && $class['status'] === 'scheduled') {
         $upcomingClasses++;
     }
 }
-
 foreach ($exams as $exam) {
-    if (
-        ($exam['exam_date'] . ' ' . $exam['start_time']) > $now &&
-        $exam['status'] === 'published'
-    ) {
+    if ($exam['exam_date'] . ' ' . $exam['start_time'] > $now && $exam['status'] === 'published') {
         $upcomingExams++;
     }
 }
-$pageTitle = 'Schedule';
-$activeNav = 'schedule.php';
+
+$hm = static fn (string $time): string => substr($time, 0, 5);
+$days = [1 => 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+$pageTitle = 'Class Schedule';
+$pageSubtitle = 'Your weekly timetable, class sessions and exams';
 require '../includes/layout_top.php';
 ?>
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-icon"><i class="fa-solid fa-calendar-day"></i></span>
+        <div class="stat-body"><div class="stat-label">Classes today</div><div class="stat-value"><?= $todayClasses ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-info"><i class="fa-solid fa-calendar-week"></i></span>
+        <div class="stat-body"><div class="stat-label">Upcoming classes</div><div class="stat-value"><?= $upcomingClasses ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-warning"><i class="fa-solid fa-file-signature"></i></span>
+        <div class="stat-body"><div class="stat-label">Upcoming exams</div><div class="stat-value"><?= $upcomingExams ?></div></div>
+    </div>
+</div>
 
+<section class="card">
+    <div class="card-body">
+        <form method="get" class="filter-form">
+            <div class="form-field">
+                <label for="course_id">Course</label>
+                <select id="course_id" name="course_id" class="form-control">
+                    <option value="0">All courses</option>
+                    <?php foreach ($courseOptions as $course): ?>
+                        <option value="<?= (int) $course['course_id'] ?>" <?= $selectedCourse === (int) $course['course_id'] ? 'selected' : '' ?>><?= e($course['course_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="date">Date</label>
+                <input type="date" id="date" name="date" class="form-control" value="<?= e($selectedDate) ?>">
+            </div>
+            <div class="filter-actions">
+                <button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter"></i> Apply</button>
+                <a class="btn btn-ghost" href="<?= e(url('student/schedule.php')) ?>"><i class="fa-solid fa-rotate-left"></i> Reset</a>
+            </div>
+        </form>
+    </div>
+</section>
 
-            <!-- =================================================
-                 OVERVIEW CARDS
-                 ================================================= -->
-            <section class="overview-cards">
-
-                <article class="summary-card">
-                    <div>
-                        <p class="card-label">Schedule</p>
-                        <h2>Your class and examination timetable.</h2>
-                    </div>
-
-                    <div class="summary-icon">
-                        <i class="fas fa-calendar-days"></i>
-                    </div>
-                </article>
-
-                <article class="stat-card">
-                    <div>
-                        <p class="card-label">Today's Classes</p>
-                        <h3><?php echo $todayClasses; ?></h3>
-                    </div>
-                    <span class="stat-badge">classes today</span>
-                </article>
-
-                <article class="stat-card">
-                    <div>
-                        <p class="card-label">Upcoming</p>
-                        <h3><?php echo $upcomingClasses + $upcomingExams; ?></h3>
-                    </div>
-                    <span class="stat-badge">classes + exams</span>
-                </article>
-
-            </section>
-
-            <!-- =================================================
-                 FILTERS
-                 ================================================= -->
-            <section class="schedule-section">
-
-                <div class="schedule-section-header">
-                    <div>
-                        <p class="card-label">Filters</p>
-                        <h2>Find Schedule Items</h2>
-                        <p>Filter your timetable by course or date.</p>
-                    </div>
-                </div>
-
-                <form method="GET" action="schedule.php" class="schedule-filter-row">
-
-                    <div class="schedule-filter-group">
-                        <label for="course_id">Course</label>
-
-                        <select id="course_id" name="course_id">
-                            <option value="0">All Courses</option>
-
-                            <?php foreach ($courseOptions as $course): ?>
-                                <option
-                                    value="<?php echo (int) $course['course_id']; ?>"
-                                    <?php
-                                    echo $selectedCourse === (int) $course['course_id']
-                                        ? 'selected'
-                                        : '';
-                                    ?>
-                                >
-                                    <?php echo e($course['course_name']); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-
-                    <div class="schedule-filter-group">
-                        <label for="date">Date</label>
-                        <input
-                            type="date"
-                            id="date"
-                            name="date"
-                            value="<?php echo e($selectedDate); ?>"
-                        >
-                    </div>
-
-                    <div class="form-actions">
-                        <button class="primary-btn" type="submit">
-                            <i class="fas fa-filter"></i>
-                            Apply Filters
-                        </button>
-
-                        <a class="secondary-btn" href="schedule.php">
-                            <i class="fas fa-rotate-left"></i>
-                            Reset
-                        </a>
-                    </div>
-
-                </form>
-
-            </section>
-
-            <!-- =================================================
-                 CLASS SESSIONS
-                 ================================================= -->
-            <section class="schedule-section">
-
-                <div class="schedule-section-header">
-                    <div>
-                        <p class="card-label">Classes</p>
-                        <h2>Class Sessions</h2>
-                        <p>Scheduled sessions for your enrolled batches.</p>
-                    </div>
-                </div>
-
-                <?php if (empty($classes)): ?>
-
-                    <div class="schedule-empty-state">
-                        <div class="schedule-empty-icon">
-                            <i class="fas fa-calendar-xmark"></i>
-                        </div>
-
-                        <h3>No Class Sessions Found</h3>
-                        <p>
-                            Your enrolled batches do not have any class
-                            sessions matching the selected filters.
-                        </p>
-                    </div>
-
-                <?php else: ?>
-
-                    <div class="schedule-list">
-
-                        <?php foreach ($classes as $class): ?>
-
-                            <article class="schedule-item">
-
-                                <div class="schedule-date-box">
-                                    <strong>
-                                        <?php
-                                        echo e(
-                                            date(
-                                                'd',
-                                                strtotime($class['class_date'])
-                                            )
-                                        );
-                                        ?>
-                                    </strong>
-
-                                    <span>
-                                        <?php
-                                        echo e(
-                                            date(
-                                                'M',
-                                                strtotime($class['class_date'])
-                                            )
-                                        );
-                                        ?>
-                                    </span>
-                                </div>
-
-                                <div class="schedule-item-content">
-
-                                    <h3>
-                                        <?php echo e($class['course_name']); ?>
-                                        —
-                                        <?php
-                                        echo e(
-                                            $class['topic'] ?: 'Class Session'
-                                        );
-                                        ?>
-                                    </h3>
-
-                                    <div class="schedule-meta">
-
-                                        <span>
-                                            <i class="fas fa-layer-group"></i>
-                                            <?php echo e($class['batch_name']); ?>
-                                        </span>
-
-                                        <span>
-                                            <i class="fas fa-clock"></i>
-                                            <?php echo e(substr($class['start_time'], 0, 5)); ?>
-                                            -
-                                            <?php echo e(substr($class['end_time'], 0, 5)); ?>
-                                        </span>
-
-                                        <span>
-                                            <i class="fas fa-chalkboard-teacher"></i>
-                                            <?php echo e($class['teacher_name']); ?>
-                                        </span>
-
-                                        <span>
-                                            <i class="fas fa-location-dot"></i>
-                                            <?php echo e($class['venue'] ?: 'TBA'); ?>
-                                        </span>
-
-                                        <span>
-                                            <i class="fas fa-circle-info"></i>
-                                            <?php echo e(prettyStatus($class['status'])); ?>
-                                        </span>
-
-                                    </div>
-                                </div>
-
-                            </article>
-
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-calendar-week"></i> Weekly timetable</h2>
+        <p>Recurring class times of your active batches.</p>
+    </div>
+    <div class="card-body">
+        <?php if (!$slots): ?>
+            <div class="empty-state"><i class="fa-solid fa-calendar-xmark"></i><p>No weekly timetable has been published for your batches yet.</p></div>
+        <?php else: ?>
+            <div class="timetable">
+                <?php foreach ($days as $num => $dayName): ?>
+                    <div class="timetable-day">
+                        <h4><?= e($dayName) ?></h4>
+                        <?php foreach ($slotsByDay[$num] ?? [] as $slot): ?>
+                            <div class="timetable-slot">
+                                <strong><?= e($hm($slot['start_time'])) ?> – <?= e($hm($slot['end_time'])) ?></strong>
+                                <span><?= e($slot['course_name']) ?></span>
+                                <span><?= e($slot['batch_name']) ?> · <?= e($slot['teacher_name']) ?></span>
+                                <?php if ($slot['room_name']): ?><span><i class="fa-solid fa-location-dot"></i> <?= e($slot['room_name']) ?></span><?php endif; ?>
+                            </div>
                         <?php endforeach; ?>
-
                     </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
 
-                <?php endif; ?>
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-chalkboard"></i> Class sessions</h2>
+        <span class="text-muted text-sm"><?= count($classes) ?> session(s)</span>
+    </div>
+    <?php if (!$classes): ?>
+        <div class="empty-state">
+            <i class="fa-solid fa-calendar-xmark"></i>
+            <h3>No class sessions found</h3>
+            <p>Your enrolled batches have no sessions matching the selected filters.</p>
+        </div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Date</th><th>Course</th><th>Topic</th><th>Time</th><th>Teacher</th><th>Venue</th><th>Status</th></tr></thead>
+                <tbody>
+                <?php foreach ($classes as $class): ?>
+                    <tr>
+                        <td class="nowrap"><span class="cell-main"><?= e(format_date($class['class_date'])) ?></span><span class="cell-sub"><?= e(format_date($class['class_date'], 'l')) ?></span></td>
+                        <td><span class="cell-main"><?= e($class['course_name']) ?></span><span class="cell-sub"><?= e($class['batch_name']) ?></span></td>
+                        <td><?= e($class['topic'] ?: 'Class session') ?></td>
+                        <td class="nowrap"><?= e($hm($class['start_time'])) ?> – <?= e($hm($class['end_time'])) ?></td>
+                        <td><?= e($class['teacher_name']) ?></td>
+                        <td><?= e($class['venue'] ?: 'TBA') ?></td>
+                        <td><?= status_badge($class['status']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
 
-            </section>
-
-            <!-- =================================================
-                 EXAM SCHEDULE
-                 ================================================= -->
-            <section class="schedule-section">
-
-                <div class="schedule-section-header">
-                    <div>
-                        <p class="card-label">Examinations</p>
-                        <h2>Exam Schedule</h2>
-                        <p>Published and historical examinations for your enrolled batches.</p>
-                    </div>
-                </div>
-
-                <?php if (empty($exams)): ?>
-
-                    <div class="schedule-empty-state">
-                        <div class="schedule-empty-icon">
-                            <i class="fas fa-clipboard-list"></i>
-                        </div>
-
-                        <h3>No Exams Found</h3>
-                        <p>No matching examinations are currently scheduled.</p>
-                    </div>
-
-                <?php else: ?>
-
-                    <div class="schedule-table-wrapper">
-                        <table class="schedule-table">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Course</th>
-                                    <th>Exam</th>
-                                    <th>Time</th>
-                                    <th>Venue</th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-
-                                <?php foreach ($exams as $exam): ?>
-                                    <tr>
-                                        <td>
-                                            <?php echo e($exam['exam_date']); ?>
-                                        </td>
-
-                                        <td>
-                                            <?php echo e($exam['course_name']); ?>
-                                            <br>
-                                            <small>
-                                                <?php echo e($exam['batch_name']); ?>
-                                            </small>
-                                        </td>
-
-                                        <td>
-                                            <?php echo e($exam['title']); ?>
-                                        </td>
-
-                                        <td>
-                                            <?php echo e(substr($exam['start_time'], 0, 5)); ?>
-                                            -
-                                            <?php echo e(substr($exam['end_time'], 0, 5)); ?>
-                                        </td>
-
-                                        <td>
-                                            <?php echo e($exam['venue'] ?: 'TBA'); ?>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-
-                            </tbody>
-                        </table>
-                    </div>
-
-                <?php endif; ?>
-
-            </section>
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-file-signature"></i> Exam schedule</h2>
+        <span class="text-muted text-sm"><?= count($exams) ?> exam(s)</span>
+    </div>
+    <?php if (!$exams): ?>
+        <div class="empty-state">
+            <i class="fa-solid fa-clipboard-list"></i>
+            <h3>No exams found</h3>
+            <p>No matching examinations are currently scheduled.</p>
+        </div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Date</th><th>Exam</th><th>Course</th><th>Time</th><th>Venue</th><th>Status</th></tr></thead>
+                <tbody>
+                <?php foreach ($exams as $exam): ?>
+                    <tr>
+                        <td class="nowrap"><?= e(format_date($exam['exam_date'])) ?></td>
+                        <td class="cell-main"><?= e($exam['title']) ?></td>
+                        <td><?= e($exam['course_name']) ?><span class="cell-sub"><?= e($exam['batch_name']) ?></span></td>
+                        <td class="nowrap"><?= e($hm($exam['start_time'])) ?> – <?= e($hm($exam['end_time'])) ?></td>
+                        <td><?= e($exam['venue'] ?: 'TBA') ?></td>
+                        <td><?= status_badge($exam['status']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>

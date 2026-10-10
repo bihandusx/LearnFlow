@@ -1,65 +1,114 @@
 <?php
-require_once 'includes/bootstrap.php';
+/**
+ * My profile (every admin level).
+ *
+ * Admins can update their own name, phone and address. The email address and
+ * admin level are managed by a super admin (Admin Staff page), so they are
+ * shown read-only. Passwords are changed on the Change Password page.
+ */
+require __DIR__ . '/includes/bootstrap.php';
 
-$pageTitle = 'Profile';
-$activeNav = 'profile.php';
+$me = (int) Auth::id();
+$profile = Db::one(
+    $conn,
+    'SELECT u.fullname, u.email, u.phone, u.address, u.created_at, u.last_login_at, sa.admin_level, sa.designation
+       FROM user_accounts u JOIN system_administrators sa ON sa.admin_id = u.user_id
+      WHERE u.user_id = ?',
+    [$me]
+);
+if (!$profile) {
+    abort(404, 'Administrator profile not found.');
+}
+$errors = [];
 
-$notice = "";
-$noticeType = "success";
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $fullname = trim($_POST['fullname'] ?? '');
-
-    if ($fullname === '') {
-        $notice = "Name can't be empty.";
-        $noticeType = "error";
+if (is_post()) {
+    $v = (new Validator($_POST))
+        ->required('fullname', 'Full name')->max('fullname', 150, 'Full name')
+        ->phone('phone')
+        ->max('address', 255, 'Address');
+    if ($v->fails()) {
+        $errors = $v->errors();
     } else {
-        $stmt = $conn->prepare("UPDATE user_accounts SET fullname = ? WHERE user_id = ?");
-        $stmt->bind_param("si", $fullname, $_SESSION['user_id']);
-        if ($stmt->execute()) {
-            $_SESSION['name'] = $fullname;
-            $adminName = $fullname;
-            $notice = "Profile updated.";
-        } else {
-            $notice = "Couldn't update that: " . $conn->error;
-            $noticeType = "error";
+        try {
+            Db::exec(
+                $conn,
+                'UPDATE user_accounts SET fullname = ?, phone = ?, address = ? WHERE user_id = ?',
+                [input('fullname'), input('phone') ?: null, input('address') ?: null, $me]
+            );
+            AuditLog::record($conn, 'profile_updated', 'user', $me, 'Admin updated own profile');
+            Flash::success('Profile updated.');
+            redirect('admin/profile.php');
+        } catch (Throwable $e) {
+            $errors['form'] = Db::friendlyError($e, 'Your profile could not be saved.');
         }
-        $stmt->close();
     }
 }
 
-$stmt = $conn->prepare("SELECT fullname, email FROM user_accounts WHERE user_id = ?");
-$stmt->bind_param("i", $_SESSION['user_id']);
-$stmt->execute();
-$me = $stmt->get_result()->fetch_assoc();
-$stmt->close();
+$val = static fn (string $k) => e($errors ? ($_POST[$k] ?? '') : ($profile[$k] ?? ''));
+$fieldError = static fn (string $k) => isset($errors[$k]) ? '<div class="field-error">' . e($errors[$k]) . '</div>' : '';
+$hasError = static fn (string $k) => isset($errors[$k]) ? ' has-error' : '';
 
+$pageTitle = 'My Profile';
+$pageSubtitle = 'Your administrator account';
 require '../includes/layout_top.php';
 ?>
-<section class="page-header">
-    <div>
-        <p class="card-label">Your account</p>
-        <h2>Profile</h2>
-    </div>
-</section>
-
-<?php if ($notice !== ""): ?>
-    <div class="alert <?php echo $noticeType === 'error' ? 'alert-error' : 'alert-success'; ?>"><?php echo htmlspecialchars($notice); ?></div>
+<?php if (isset($errors['form'])): ?>
+    <div class="alert alert-danger mb-2"><i class="fa-solid fa-circle-exclamation"></i><span><?= e($errors['form']) ?></span></div>
 <?php endif; ?>
 
-<section class="panel">
-    <form class="form-grid" method="POST" action="profile.php">
-        <div class="form-field">
-            <label for="fullname">Full name</label>
-            <input id="fullname" name="fullname" type="text" value="<?php echo htmlspecialchars($me['fullname']); ?>" required>
+<div class="grid-2">
+    <section class="card">
+        <div class="card-header"><h2><i class="fa-solid fa-id-card"></i> Account</h2></div>
+        <div class="card-body">
+            <div class="list-item-main mb-2">
+                <span class="avatar avatar-lg"><?= e(initials($profile['fullname'])) ?></span>
+                <div>
+                    <h3><?= e($profile['fullname']) ?></h3>
+                    <p class="text-muted"><?= e(AdminRepository::ADMIN_LEVELS[$profile['admin_level']] ?? $profile['admin_level']) ?><?= $profile['designation'] ? ' · ' . e($profile['designation']) : '' ?></p>
+                </div>
+            </div>
+            <dl class="kv-list">
+                <dt>Email</dt><dd><?= e($profile['email']) ?></dd>
+                <dt>Access level</dt><dd><?= status_badge('info', AdminRepository::ADMIN_LEVELS[$profile['admin_level']] ?? $profile['admin_level']) ?></dd>
+                <dt>Member since</dt><dd><?= e(format_date($profile['created_at'])) ?></dd>
+                <dt>Last sign-in</dt><dd><?= $profile['last_login_at'] ? e(format_datetime($profile['last_login_at'])) : '—' ?></dd>
+            </dl>
+            <div class="form-actions">
+                <a class="btn btn-secondary" href="<?= e(url('admin/change_password.php')) ?>"><i class="fa-solid fa-key"></i> Change password</a>
+            </div>
         </div>
-        <div class="form-field">
-            <label for="email">Email</label>
-            <input id="email" type="email" value="<?php echo htmlspecialchars($me['email']); ?>" disabled>
+    </section>
+
+    <section class="card">
+        <div class="card-header"><h2><i class="fa-solid fa-user-pen"></i> Edit profile</h2></div>
+        <div class="card-body">
+            <form method="post" class="form-grid cols-1" novalidate>
+                <?= Csrf::field() ?>
+                <div class="form-field<?= $hasError('fullname') ?>">
+                    <label for="fullname">Full name <span class="req">*</span></label>
+                    <input type="text" id="fullname" name="fullname" class="form-control" maxlength="150" value="<?= $val('fullname') ?>" required>
+                    <?= $fieldError('fullname') ?>
+                </div>
+                <div class="form-field">
+                    <label for="email">Email address</label>
+                    <input type="email" id="email" class="form-control" value="<?= e($profile['email']) ?>" readonly>
+                    <span class="field-hint">Ask a super admin to change your email address.</span>
+                </div>
+                <div class="form-field<?= $hasError('phone') ?>">
+                    <label for="phone">Phone</label>
+                    <input type="tel" id="phone" name="phone" class="form-control" maxlength="30" value="<?= $val('phone') ?>">
+                    <?= $fieldError('phone') ?>
+                </div>
+                <div class="form-field<?= $hasError('address') ?>">
+                    <label for="address">Address</label>
+                    <input type="text" id="address" name="address" class="form-control" maxlength="255" value="<?= $val('address') ?>">
+                    <?= $fieldError('address') ?>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save profile</button>
+                </div>
+            </form>
         </div>
-        <div class="form-field full-width">
-            <button class="btn btn-primary" type="submit"><i class="fas fa-check"></i> Save changes</button>
-        </div>
-    </form>
-</section>
+    </section>
+</div>
 <?php require '../includes/layout_bottom.php'; ?>

@@ -1,950 +1,129 @@
 <?php
+/**
+ * Receipts (student).
+ * Paid payments of the student; each receipt opens in payments/receipt.php
+ * (printable / save as PDF from the browser).
+ */
 require __DIR__ . '/includes/bootstrap.php';
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-/*
-|--------------------------------------------------------------------------
-| ACCESS CONTROL
-|--------------------------------------------------------------------------
-*/
+$studentId = (int) Auth::id();
 
-if (
-    !isset($_SESSION['user_id'], $_SESSION['role']) ||
-    $_SESSION['role'] !== 'Student'
-) {
-    header("Location: ../auth/login.php");
-    exit();
+// Old links used receipts.php?payment_id=N; the shared receipt page checks ownership.
+if (input_int('payment_id') > 0) {
+    redirect(url('payments/receipt.php', ['payment_id' => input_int('payment_id')]));
 }
 
-$studentId = (int) $_SESSION['user_id'];
-/*
-|--------------------------------------------------------------------------
-| HELPERS
-|--------------------------------------------------------------------------
-*/
+$typeFilter = in_array(input('type'), ['course', 'tute'], true) ? input('type') : '';
+$search = input('search');
+$like = '%' . $search . '%';
 
+$receipts = Db::all($conn, "
+    SELECT p.payment_id, p.amount, p.payment_method, p.payment_type, p.receipt_no, p.card_last4,
+           COALESCE(p.paid_at, p.payment_date) AS paid_on,
+           course_c.course_name, course_b.batch_name, lr.title AS tute_title, tute_c.course_name AS tute_course
+      FROM payments p
+      LEFT JOIN course_payments cp ON cp.payment_id = p.payment_id
+      LEFT JOIN enrollments course_e ON course_e.enrollment_id = cp.enrollment_id
+      LEFT JOIN batches course_b ON course_b.batch_id = course_e.batch_id
+      LEFT JOIN courses course_c ON course_c.course_id = course_b.course_id
+      LEFT JOIN tute_payments tpay ON tpay.payment_id = p.payment_id
+      LEFT JOIN tute_purchases tp ON tp.purchase_id = tpay.purchase_id
+      LEFT JOIN learning_resources lr ON lr.resource_id = tp.tute_resource_id
+      LEFT JOIN modules tute_m ON tute_m.module_id = lr.module_id
+      LEFT JOIN courses tute_c ON tute_c.course_id = tute_m.course_id
+     WHERE p.student_id = ? AND p.payment_status = 'paid'
+       AND (? = '' OR p.payment_type = ?)
+       AND (? = '' OR p.receipt_no LIKE ? OR course_c.course_name LIKE ? OR lr.title LIKE ?)
+     ORDER BY paid_on DESC, p.payment_id DESC",
+    [$studentId, $typeFilter, $typeFilter, $search, $like, $like, $like]);
 
+$totals = Db::one($conn, "SELECT COUNT(*) AS receipts, COALESCE(SUM(amount), 0) AS total,
+                                 COALESCE(SUM(CASE WHEN payment_type = 'course' THEN amount END), 0) AS course_total,
+                                 COALESCE(SUM(CASE WHEN payment_type = 'tute' THEN amount END), 0) AS tute_total
+                            FROM payments WHERE student_id = ? AND payment_status = 'paid'", [$studentId]);
 
-function prettyStatus(string $status): string
-{
-    return ucwords(str_replace('_', ' ', $status));
-}
-
-/*
-|--------------------------------------------------------------------------
-| LOAD STUDENT REGISTRATION NUMBER
-|--------------------------------------------------------------------------
-*/
-
-$stmt = $conn->prepare("
-    SELECT
-        registration_no
-
-    FROM students
-
-    WHERE student_id = ?
-
-    LIMIT 1
-");
-
-$stmt->bind_param(
-    "i",
-    $studentId
-);
-
-$stmt->execute();
-
-$studentRow =
-    $stmt
-    ->get_result()
-    ->fetch_assoc();
-
-$stmt->close();
-
-$registrationNo =
-    $studentRow['registration_no']
-    ?? '';
-
-/*
-|--------------------------------------------------------------------------
-| SELECTED RECEIPT
-|--------------------------------------------------------------------------
-*/
-
-$paymentId =
-    isset($_GET['payment_id'])
-        ? (int) $_GET['payment_id']
-        : 0;
-
-$selectedReceipt = null;
-
-
-if ($paymentId > 0) {
-
-    $stmt = $conn->prepare("
-        SELECT
-            p.payment_id,
-            p.student_id,
-            p.amount,
-            p.payment_method,
-            p.payment_date,
-            p.payment_status,
-            p.receipt_no,
-            p.reference_no,
-            p.payment_type,
-
-            cp.enrollment_id,
-
-            course_c.course_name AS course_payment_course,
-            course_b.batch_name AS course_payment_batch,
-
-            tp.purchase_id,
-
-            lr.title AS tute_title,
-            tute_c.course_name AS tute_course
-
-        FROM payments p
-
-        LEFT JOIN course_payments cp
-            ON cp.payment_id = p.payment_id
-
-        LEFT JOIN enrollments course_e
-            ON course_e.enrollment_id = cp.enrollment_id
-
-        LEFT JOIN batches course_b
-            ON course_b.batch_id = course_e.batch_id
-
-        LEFT JOIN courses course_c
-            ON course_c.course_id = course_b.course_id
-
-        LEFT JOIN tute_payments tpay
-            ON tpay.payment_id = p.payment_id
-
-        LEFT JOIN tute_purchases tp
-            ON tp.purchase_id = tpay.purchase_id
-
-        LEFT JOIN learning_resources lr
-            ON lr.resource_id = tp.tute_resource_id
-
-        LEFT JOIN modules tute_m
-            ON tute_m.module_id = lr.module_id
-
-        LEFT JOIN courses tute_c
-            ON tute_c.course_id = tute_m.course_id
-
-        WHERE
-            p.payment_id = ?
-            AND p.student_id = ?
-            AND p.payment_status = 'paid'
-
-        LIMIT 1
-    ");
-
-    $stmt->bind_param(
-        "ii",
-        $paymentId,
-        $studentId
-    );
-
-    $stmt->execute();
-
-    $selectedReceipt =
-        $stmt
-        ->get_result()
-        ->fetch_assoc();
-
-    $stmt->close();
-
-
-    if (!$selectedReceipt) {
-
-        header("Location: receipts.php");
-        exit();
-    }
-}
-
-/*
-|--------------------------------------------------------------------------
-| BUILD RECEIPT LABELS
-|--------------------------------------------------------------------------
-*/
-
-$receiptNumber = '';
-$receiptItem = '';
-$receiptContext = '';
-
-
-if ($selectedReceipt) {
-
-    $receiptNumber =
-        $selectedReceipt['receipt_no']
-        ?: sprintf(
-            'LF-R-%06d',
-            (int) $selectedReceipt['payment_id']
-        );
-
-
-    if (
-        $selectedReceipt['payment_type']
-        === 'course'
-    ) {
-
-        $receiptItem =
-            $selectedReceipt[
-                'course_payment_course'
-            ]
-            ?: 'Course Fee';
-
-        $receiptContext =
-            $selectedReceipt[
-                'course_payment_batch'
-            ]
-            ?: 'Course Payment';
-
-    } else {
-
-        $receiptItem =
-            $selectedReceipt['tute_title']
-            ?: 'Digital Tute';
-
-        $receiptContext =
-            $selectedReceipt['tute_course']
-            ?: 'Tute Purchase';
-    }
-}
-
-/*
-|--------------------------------------------------------------------------
-| DOWNLOAD RECEIPT AS STANDALONE HTML
-|--------------------------------------------------------------------------
-|
-| The project does not depend on an external PDF library.
-| This produces a real downloadable receipt file that opens in any browser
-| and can also be printed/saved as PDF.
-|--------------------------------------------------------------------------
-*/
-
-if (
-    $selectedReceipt &&
-    isset($_GET['download']) &&
-    $_GET['download'] === '1'
-) {
-
-    $safeFileName =
-        preg_replace(
-            '/[^A-Za-z0-9_-]/',
-            '_',
-            $receiptNumber
-        );
-
-    header(
-        'Content-Type: text/html; charset=UTF-8'
-    );
-
-    header(
-        'Content-Disposition: attachment; filename="' .
-        $safeFileName .
-        '.html"'
-    );
-
-    echo '<!DOCTYPE html><html><head><meta charset="UTF-8">'
-        . '<title>Receipt ' . e($receiptNumber) . '</title>'
-        . '<style>body{font-family:Arial,sans-serif;padding:40px;color:#222}'
-        . '.box{max-width:600px;margin:auto;border:1px solid #ccc;padding:30px;border-radius:8px}'
-        . 'h1{font-size:20px;margin-bottom:0}'
-        . 'table{width:100%;border-collapse:collapse;margin-top:20px}'
-        . 'td{padding:8px 0;border-bottom:1px solid #eee}'
-        . '.label{color:#666;width:40%}'
-        . '.total{font-size:18px;font-weight:bold;margin-top:20px;text-align:right}'
-        . '</style></head><body><div class="box">'
-        . '<h1>LearnFlow - Payment Receipt</h1>'
-        . '<p>Receipt No: <strong>' . e($receiptNumber) . '</strong></p>'
-        . '<table>'
-        . '<tr><td class="label">Student Registration No</td><td>' . e($registrationNo) . '</td></tr>'
-        . '<tr><td class="label">Item</td><td>' . e($receiptItem) . '</td></tr>'
-        . '<tr><td class="label">Context</td><td>' . e($receiptContext) . '</td></tr>'
-        . '<tr><td class="label">Payment Method</td><td>' . e(prettyStatus((string) $selectedReceipt['payment_method'])) . '</td></tr>'
-        . '<tr><td class="label">Reference No</td><td>' . e($selectedReceipt['reference_no'] ?? '-') . '</td></tr>'
-        . '<tr><td class="label">Payment Date</td><td>' . e($selectedReceipt['payment_date']) . '</td></tr>'
-        . '<tr><td class="label">Status</td><td>' . e(prettyStatus((string) $selectedReceipt['payment_status'])) . '</td></tr>'
-        . '</table>'
-        . '<p class="total">Amount Paid: LKR ' . amount($selectedReceipt['amount']) . '</p>'
-        . '</div></body></html>';
-
-    exit();
-}
+$methodLabels = ['cash' => 'Cash', 'bank_transfer' => 'Bank transfer', 'card' => 'Card', 'other' => 'Other'];
 
 $pageTitle = 'Receipts';
-$activeNav = 'receipts.php';
+$pageSubtitle = 'Official receipts for your completed payments';
 require '../includes/layout_top.php';
 ?>
-
-
-
-            <!-- =================================================
-                 OVERVIEW
-                 ================================================= -->
-
-            <section class="overview-cards">
-
-                <article class="summary-card">
-
-                    <div>
-
-                        <p class="card-label">
-                            Payment Records
-                        </p>
-
-                        <h2>
-                            View and download your confirmed
-                            payment receipts.
-                        </h2>
-
-                    </div>
-
-                    <div class="summary-icon">
-
-                        <i class="fas fa-receipt"></i>
-
-                    </div>
-
-                </article>
-
-
-                <article class="stat-card">
-
-                    <div>
-
-                        <p class="card-label">
-                            Receipts
-                        </p>
-
-                        <h3>
-                            <?php echo $totalReceipts; ?>
-                        </h3>
-
-                    </div>
-
-                    <span class="stat-badge">
-                        Paid transactions
-                    </span>
-
-                </article>
-
-
-                <article class="stat-card">
-
-                    <div>
-
-                        <p class="card-label">
-                            Total Paid
-                        </p>
-
-                        <h3 class="receipt-total-value">
-
-                            LKR
-                            <?php echo amount($totalPaid); ?>
-
-                        </h3>
-
-                    </div>
-
-                    <span class="stat-badge">
-                        Confirmed payments
-                    </span>
-
-                </article>
-
-            </section>
-
-
-            <!-- =================================================
-                 SELECTED RECEIPT
-                 ================================================= -->
-
-            <?php if ($selectedReceipt !== null): ?>
-
-                <section class="receipt-section">
-
-                    <div class="receipt-section-header">
-
-                        <div>
-
-                            <p class="card-label">
-                                Payment Receipt
-                            </p>
-
-                            <h2>
-                                <?php echo e($receiptNumber); ?>
-                            </h2>
-
-                        </div>
-
-
-                        <div
-                            class="form-actions"
-                            style="flex-wrap:wrap;"
-                        >
-
-                            <a
-                                href="receipts.php"
-                                class="secondary-btn"
-                            >
-
-                                <i class="fas fa-arrow-left"></i>
-
-                                Back
-
-                            </a>
-
-
-                            <a
-                                href="receipts.php?payment_id=<?php
-                                echo (int)
-                                    $selectedReceipt[
-                                        'payment_id'
-                                    ];
-                                ?>&download=1"
-                                class="secondary-btn"
-                            >
-
-                                <i class="fas fa-download"></i>
-
-                                Download
-
-                            </a>
-
-
-                            <button
-                                type="button"
-                                class="primary-btn"
-                                onclick="window.print();"
-                            >
-
-                                <i class="fas fa-print"></i>
-
-                                Print / Save PDF
-
-                            </button>
-
-                        </div>
-
-                    </div>
-
-
-                    <div
-                        class="receipt-document"
-                        id="printableReceipt"
-                    >
-
-                        <div class="receipt-document-top">
-
-                            <div>
-
-                                <div class="receipt-brand-icon">
-
-                                    <i class="fas fa-graduation-cap"></i>
-
-                                </div>
-
-
-                                <div>
-
-                                    <h3>
-                                        LearnFlow
-                                    </h3>
-
-                                    <p>
-                                        Digital Payment Receipt
-                                    </p>
-
-                                </div>
-
-                            </div>
-
-
-                            <span class="receipt-paid-badge">
-                                Paid
-                            </span>
-
-                        </div>
-
-
-                        <div class="receipt-divider"></div>
-
-
-                        <div class="receipt-details-grid">
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Receipt Number
-                                </span>
-
-                                <strong>
-                                    <?php echo e($receiptNumber); ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Payment ID
-                                </span>
-
-                                <strong>
-
-                                    #<?php
-                                    echo (int)
-                                        $selectedReceipt[
-                                            'payment_id'
-                                        ];
-                                    ?>
-
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Student
-                                </span>
-
-                                <strong>
-                                    <?php echo e($studentName); ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Registration Number
-                                </span>
-
-                                <strong>
-                                    <?php
-                                    echo e(
-                                        $registrationNo
-                                        ?: '-'
-                                    );
-                                    ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Payment Type
-                                </span>
-
-                                <strong>
-                                    <?php
-                                    echo e(
-                                        prettyStatus(
-                                            $selectedReceipt[
-                                                'payment_type'
-                                            ]
-                                        )
-                                    );
-                                    ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Item
-                                </span>
-
-                                <strong>
-                                    <?php echo e($receiptItem); ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Course / Batch
-                                </span>
-
-                                <strong>
-                                    <?php echo e($receiptContext); ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Payment Method
-                                </span>
-
-                                <strong>
-                                    <?php
-                                    echo e(
-                                        prettyStatus(
-                                            $selectedReceipt[
-                                                'payment_method'
-                                            ]
-                                        )
-                                    );
-                                    ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Reference
-                                </span>
-
-                                <strong>
-                                    <?php
-                                    echo e(
-                                        $selectedReceipt[
-                                            'reference_no'
-                                        ]
-                                        ?: '-'
-                                    );
-                                    ?>
-                                </strong>
-
-                            </div>
-
-
-                            <div class="receipt-detail-item">
-
-                                <span>
-                                    Payment Date
-                                </span>
-
-                                <strong>
-                                    <?php
-                                    echo e(
-                                        $selectedReceipt[
-                                            'payment_date'
-                                        ]
-                                    );
-                                    ?>
-                                </strong>
-
-                            </div>
-
-
-                        </div>
-
-
-                        <div
-                            style="
-                                margin-top:24px;
-                                padding:18px;
-                                border-radius:14px;
-                                background:#f8fafc;
-                            "
-                        >
-
-                            <p class="card-label">
-                                Amount Paid
-                            </p>
-
-                            <h2
-                                style="
-                                    margin:4px 0 0;
-                                "
-                            >
-
-                                LKR
-                                <?php
-                                echo amount(
-                                    $selectedReceipt[
-                                        'amount'
-                                    ]
-                                );
-                                ?>
-
-                            </h2>
-
-                        </div>
-
-
-                    </div>
-
-
-                </section>
-
-            <?php endif; ?>
-
-
-            <!-- =================================================
-                 RECEIPT LIST
-                 ================================================= -->
-
-            <section
-                class="receipt-section"
-                style="margin-top:24px;"
-            >
-
-                <div class="receipt-section-header">
-
-                    <div>
-
-                        <p class="card-label">
-                            Receipt History
-                        </p>
-
-                        <h2>
-                            Confirmed Payments
-                        </h2>
-
-                        <p>
-                            Receipts are available only after a
-                            payment has been confirmed as paid.
-                        </p>
-
-                    </div>
-
-
-                    <a
-                        href="payments.php"
-                        class="secondary-btn"
-                    >
-
-                        <i class="fas fa-arrow-left"></i>
-
-                        Payment History
-
-                    </a>
-
-                </div>
-
-
-                <?php if (empty($receipts)): ?>
-
-                    <div class="course-empty-state">
-
-                        <div class="course-empty-icon">
-
-                            <i class="fas fa-receipt"></i>
-
-                        </div>
-
-                        <h3>
-                            No Receipts Yet
-                        </h3>
-
-                        <p>
-                            A receipt will appear after a payment
-                            is confirmed as paid.
-                        </p>
-
-                    </div>
-
-                <?php else: ?>
-
-
-                    <div class="card-grid">
-
-
-                        <?php foreach ($receipts as $receipt): ?>
-
-
-                            <?php
-
-                            $displayReceiptNo =
-                                $receipt['receipt_no']
-                                ?: sprintf(
-                                    'LF-R-%06d',
-                                    (int) $receipt['payment_id']
-                                );
-
-
-                            if (
-                                $receipt['payment_type']
-                                === 'course'
-                            ) {
-
-                                $item =
-                                    $receipt[
-                                        'course_payment_course'
-                                    ]
-                                    ?: 'Course Fee';
-
-                                $context =
-                                    $receipt[
-                                        'course_payment_batch'
-                                    ]
-                                    ?: 'Course Payment';
-
-                            } else {
-
-                                $item =
-                                    $receipt['tute_title']
-                                    ?: 'Digital Tute';
-
-                                $context =
-                                    $receipt['tute_course']
-                                    ?: 'Tute Purchase';
-                            }
-
-                            ?>
-
-
-                            <article class="dashboard-card">
-
-
-                                <div class="card-icon bg-green">
-
-                                    <i class="fas fa-receipt"></i>
-
-                                </div>
-
-
-                                <p class="card-label">
-
-                                    <?php
-                                    echo e(
-                                        $displayReceiptNo
-                                    );
-                                    ?>
-
-                                </p>
-
-
-                                <h3>
-
-                                    <?php echo e($item); ?>
-
-                                </h3>
-
-
-                                <p>
-
-                                    <?php echo e($context); ?>
-
-                                </p>
-
-
-                                <p>
-
-                                    <strong>
-                                        Amount:
-                                    </strong>
-
-                                    LKR
-                                    <?php
-                                    echo amount(
-                                        $receipt['amount']
-                                    );
-                                    ?>
-
-                                </p>
-
-
-                                <p>
-
-                                    <strong>
-                                        Date:
-                                    </strong>
-
-                                    <?php
-                                    echo e(
-                                        $receipt['payment_date']
-                                    );
-                                    ?>
-
-                                </p>
-
-
-                                <p>
-
-                                    <strong>
-                                        Method:
-                                    </strong>
-
-                                    <?php
-                                    echo e(
-                                        prettyStatus(
-                                            $receipt[
-                                                'payment_method'
-                                            ]
-                                        )
-                                    );
-                                    ?>
-
-                                </p>
-
-
-                                <div
-                                    class="form-actions"
-                                    style="
-                                        justify-content:flex-start;
-                                        flex-wrap:wrap;
-                                    "
-                                >
-
-                                    <a
-                                        href="receipts.php?payment_id=<?php
-                                        echo (int)
-                                            $receipt[
-                                                'payment_id'
-                                            ];
-                                        ?>"
-                                        class="primary-btn"
-                                    >
-
-                                        <i class="fas fa-eye"></i>
-
-                                        View Receipt
-
-                                    </a>
-
-
-                                    <a
-                                        href="receipts.php?payment_id=<?php
-                                        echo (int)
-                                            $receipt[
-                                                'payment_id'
-                                            ];
-                                        ?>&download=1"
-                                        class="secondary-btn"
-                                    >
-
-                                        <i class="fas fa-download"></i>
-
-                                        Download
-
-                                    </a>
-
-                                </div>
-
-
-                            </article>
-
-
-                        <?php endforeach; ?>
-
-
-                    </div>
-
-
-                <?php endif; ?>
-
-
-            </section>
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-icon"><i class="fa-solid fa-receipt"></i></span>
+        <div class="stat-body"><div class="stat-label">Receipts</div><div class="stat-value"><?= (int) $totals['receipts'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-success"><i class="fa-solid fa-sack-dollar"></i></span>
+        <div class="stat-body"><div class="stat-label">Total paid</div><div class="stat-value"><?= e(money($totals['total'])) ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-info"><i class="fa-solid fa-book-open"></i></span>
+        <div class="stat-body"><div class="stat-label">Course fees</div><div class="stat-value"><?= e(money($totals['course_total'])) ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-warning"><i class="fa-solid fa-book"></i></span>
+        <div class="stat-body"><div class="stat-label">Tutes</div><div class="stat-value"><?= e(money($totals['tute_total'])) ?></div></div>
+    </div>
+</div>
+
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-receipt"></i> Receipts</h2>
+        <a href="<?= e(url('student/payments.php')) ?>" class="btn btn-ghost btn-sm"><i class="fa-solid fa-wallet"></i> Payments</a>
+    </div>
+    <div class="card-body">
+        <form method="get" class="filter-form">
+            <div class="form-field">
+                <label for="type">Type</label>
+                <select id="type" name="type" class="form-control">
+                    <option value="">All types</option>
+                    <option value="course" <?= $typeFilter === 'course' ? 'selected' : '' ?>>Course fees</option>
+                    <option value="tute" <?= $typeFilter === 'tute' ? 'selected' : '' ?>>Tutes</option>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="search">Search</label>
+                <input type="search" id="search" name="search" class="form-control" value="<?= e($search) ?>" placeholder="Receipt no, course or tute">
+            </div>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-filter"></i> Apply</button>
+                <a href="<?= e(url('student/receipts.php')) ?>" class="btn btn-ghost">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <?php if (!$receipts): ?>
+        <div class="empty-state">
+            <i class="fa-solid fa-receipt"></i>
+            <h3>No receipts found</h3>
+            <p>Receipts are issued automatically for every completed payment.</p>
+        </div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Receipt no</th><th>Paid on</th><th>For</th><th>Method</th><th>Amount</th><th class="actions">Receipt</th></tr></thead>
+                <tbody>
+                <?php foreach ($receipts as $receipt): ?>
+                    <?php $isTute = $receipt['payment_type'] === 'tute'; ?>
+                    <tr>
+                        <td class="nowrap"><strong><?= e($receipt['receipt_no'] ?: 'Receipt #' . $receipt['payment_id']) ?></strong></td>
+                        <td class="nowrap"><?= e(format_datetime($receipt['paid_on'])) ?></td>
+                        <td>
+                            <span class="cell-main"><?= e($isTute ? ($receipt['tute_title'] ?: 'Tute purchase') : ($receipt['course_name'] ?: 'Course fee')) ?></span>
+                            <span class="cell-sub"><?= $isTute ? 'Tute' . ($receipt['tute_course'] ? ' · ' . e($receipt['tute_course']) : '') : 'Course fee' . ($receipt['batch_name'] ? ' · ' . e($receipt['batch_name']) : '') ?></span>
+                        </td>
+                        <td>
+                            <?= e($methodLabels[$receipt['payment_method']] ?? ucfirst((string) $receipt['payment_method'])) ?>
+                            <?php if ($receipt['card_last4']): ?><span class="cell-sub">Card ending <?= e($receipt['card_last4']) ?></span><?php endif; ?>
+                        </td>
+                        <td class="nowrap"><?= e(money($receipt['amount'])) ?></td>
+                        <td class="actions"><a class="btn btn-ghost btn-sm" href="<?= e(url('payments/receipt.php', ['payment_id' => (int) $receipt['payment_id']])) ?>"><i class="fa-solid fa-eye"></i> View</a></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>

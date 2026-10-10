@@ -1,516 +1,225 @@
 <?php
+/**
+ * Coordinator dashboard.
+ *
+ * Everything is limited to the coordinator's own courses (assigned courses +
+ * courses of the department they head, see CoordinatorRepository):
+ *  - KPIs: courses, active batches, teachers, enrolled students,
+ *    resources waiting for approval, open parent meeting requests;
+ *  - upcoming exams;
+ *  - batches that still have no lead teacher (they cannot run properly);
+ *  - newest resources waiting for review and quick links.
+ */
 require __DIR__ . '/includes/bootstrap.php';
-$pageTitle = 'Academic Coordinator Dashboard';
-$activeNav = 'dashboard.php';
+
+$in = CoordinatorRepository::in($myCourseIds);
+
+$stats = [
+    'courses' => count($myCourseIds),
+    'batches' => (int) Db::value($conn, "SELECT COUNT(*) FROM batches WHERE status = 'active' AND course_id IN ($in)", $myCourseIds),
+    'teachers' => (int) Db::value(
+        $conn,
+        "SELECT COUNT(DISTINCT bt.teacher_id) FROM batch_teachers bt JOIN batches b ON b.batch_id = bt.batch_id
+          WHERE b.status IN ('planned', 'active') AND b.course_id IN ($in)",
+        $myCourseIds
+    ),
+    'students' => (int) Db::value(
+        $conn,
+        "SELECT COUNT(DISTINCT e.student_id) FROM enrollments e JOIN batches b ON b.batch_id = e.batch_id
+          WHERE e.enrollment_status = 'Active' AND b.course_id IN ($in)",
+        $myCourseIds
+    ),
+    'pending' => (int) Db::value(
+        $conn,
+        "SELECT COUNT(*) FROM learning_resources lr JOIN modules m ON m.module_id = lr.module_id
+          WHERE lr.approval_status = 'pending' AND m.course_id IN ($in)",
+        $myCourseIds
+    ),
+    'meetings' => (int) Db::value(
+        $conn,
+        "SELECT COUNT(*) FROM meeting_requests WHERE recipient_user_id = ? AND meeting_status IN ('pending', 'rescheduled')",
+        [$coordinatorId]
+    ),
+];
+
+$upcomingExams = Db::all(
+    $conn,
+    "SELECT a.assessment_id, a.title, a.status, x.exam_date, x.start_time, x.end_time, x.venue,
+            b.batch_name, c.course_code, c.course_name
+       FROM exams x
+       JOIN assessments a ON a.assessment_id = x.exam_id
+       JOIN batches b ON b.batch_id = a.batch_id
+       JOIN courses c ON c.course_id = b.course_id
+      WHERE x.exam_date >= CURDATE() AND b.course_id IN ($in)
+      ORDER BY x.exam_date, x.start_time
+      LIMIT 6",
+    $myCourseIds
+);
+
+// A batch without a lead teacher has nobody accountable for teaching and grading.
+$batchesWithoutLead = Db::all(
+    $conn,
+    "SELECT b.batch_id, b.batch_name, b.start_date, b.status, c.course_name,
+            (SELECT COUNT(*) FROM batch_teachers bt WHERE bt.batch_id = b.batch_id) AS teacher_count
+       FROM batches b
+       JOIN courses c ON c.course_id = b.course_id
+      WHERE b.status IN ('planned', 'active') AND b.course_id IN ($in)
+        AND NOT EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.batch_id AND bt.teaching_role = 'lead')
+      ORDER BY b.start_date",
+    $myCourseIds
+);
+
+$pendingResources = Db::all(
+    $conn,
+    "SELECT lr.resource_id, lr.title, lr.resource_type, lr.upload_date, u.fullname AS uploader, c.course_name
+       FROM learning_resources lr
+       JOIN modules m ON m.module_id = lr.module_id
+       JOIN courses c ON c.course_id = m.course_id
+       JOIN user_accounts u ON u.user_id = lr.uploaded_by_user_id
+      WHERE lr.approval_status = 'pending' AND m.course_id IN ($in)
+      ORDER BY lr.upload_date
+      LIMIT 5",
+    $myCourseIds
+);
+
+$quickLinks = [
+    ['coordinator/batches.php', 'people-group', 'bg-blue', 'Batches & Teachers', 'Create batches and assign lead or assistant teachers.'],
+    ['coordinator/timetable.php', 'calendar-week', 'bg-teal', 'Timetable', 'Plan weekly class slots without room or teacher clashes.'],
+    ['coordinator/exam_schedules.php', 'file-signature', 'bg-orange', 'Exam Schedules', 'Schedule exams, venues and pass marks.'],
+    ['coordinator/learning_resources.php', 'folder-open', 'bg-green', 'Resource Approvals', 'Review materials uploaded by teachers.'],
+    ['coordinator/course_progress.php', 'bars-progress', 'bg-purple', 'Course Progress', 'Monitor student progress and completion.'],
+    ['coordinator/academic_reports.php', 'chart-column', 'bg-red', 'Academic Reports', 'Generate term reports for students.'],
+];
+
+$pageTitle = 'Dashboard';
+$pageSubtitle = 'Overview of the courses you coordinate';
 require '../includes/layout_top.php';
 ?>
+<?php if (!$myCourseIds): ?>
+    <div class="alert alert-info mb-2"><i class="fa-solid fa-circle-info"></i><span>You are not responsible for any course yet. The registrar assigns coordinators to courses or departments.</span></div>
+<?php endif; ?>
 
-
-    <!-- ================= WELCOME ================= -->
-
-    <section class="coordinator-welcome">
-
-        <div class="welcome-content">
-
-            <p class="card-label">ACADEMIC COORDINATOR</p>
-
-            <h2>Welcome back, <?php echo $coordinatorName; ?></h2>
-
-            <p>
-                Manage academic planning, monitor learning progress,
-                maintain content quality and review academic performance.
-            </p>
-
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-icon"><i class="fa-solid fa-book-open"></i></span>
+        <div class="stat-body"><div class="stat-label">My courses</div><div class="stat-value"><?= $stats['courses'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-success"><i class="fa-solid fa-people-group"></i></span>
+        <div class="stat-body"><div class="stat-label">Active batches</div><div class="stat-value"><?= $stats['batches'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-info"><i class="fa-solid fa-chalkboard-user"></i></span>
+        <div class="stat-body"><div class="stat-label">Teachers</div><div class="stat-value"><?= $stats['teachers'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-neutral"><i class="fa-solid fa-user-graduate"></i></span>
+        <div class="stat-body"><div class="stat-label">Enrolled students</div><div class="stat-value"><?= $stats['students'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-warning"><i class="fa-solid fa-folder-open"></i></span>
+        <div class="stat-body">
+            <div class="stat-label">Pending approvals</div><div class="stat-value"><?= $stats['pending'] ?></div>
+            <div class="stat-meta"><a href="<?= e(url('coordinator/learning_resources.php')) ?>">Review queue</a></div>
         </div>
-
-        <div class="welcome-icon">
-            <i class="fas fa-user-graduate"></i>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-danger"><i class="fa-solid fa-handshake"></i></span>
+        <div class="stat-body">
+            <div class="stat-label">Meeting requests</div><div class="stat-value"><?= $stats['meetings'] ?></div>
+            <div class="stat-meta"><a href="<?= e(url('coordinator/meetings.php')) ?>">Open inbox</a></div>
         </div>
+    </div>
+</div>
 
+<div class="grid-2 mt-4">
+    <section class="card">
+        <div class="card-header">
+            <h2><i class="fa-solid fa-file-signature"></i> Upcoming exams</h2>
+            <a class="btn btn-ghost btn-sm" href="<?= e(url('coordinator/exam_schedules.php')) ?>">All exams</a>
+        </div>
+        <?php if (!$upcomingExams): ?>
+            <div class="empty-state"><i class="fa-solid fa-calendar-xmark"></i><h3>No upcoming exams</h3><p>Schedule exams for your batches in Exam Schedules.</p></div>
+        <?php else: ?>
+            <div class="list">
+                <?php foreach ($upcomingExams as $x): ?>
+                    <div class="list-item">
+                        <div class="list-item-main">
+                            <span class="stat-icon tone-warning"><i class="fa-solid fa-pen-to-square"></i></span>
+                            <div>
+                                <h4><?= e($x['title']) ?></h4>
+                                <p><?= e($x['course_code']) ?> · <?= e($x['batch_name']) ?> · <?= e($x['venue'] ?: 'Venue to be announced') ?></p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="fw-600 nowrap"><?= e(format_date($x['exam_date'])) ?></div>
+                            <div class="text-xs text-muted nowrap"><?= e(substr($x['start_time'], 0, 5)) ?>–<?= e(substr($x['end_time'], 0, 5)) ?></div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
     </section>
 
-
-    <!-- ================= QUICK OVERVIEW ================= -->
-
-    <section class="dashboard-overview-grid">
-
-        <article class="overview-card">
-
-            <div class="overview-icon">
-                <i class="fas fa-book-open"></i>
+    <section class="card">
+        <div class="card-header">
+            <h2><i class="fa-solid fa-user-slash"></i> Batches without a lead teacher</h2>
+            <a class="btn btn-ghost btn-sm" href="<?= e(url('coordinator/batches.php')) ?>">Manage batches</a>
+        </div>
+        <?php if (!$batchesWithoutLead): ?>
+            <div class="empty-state"><i class="fa-solid fa-circle-check"></i><h3>All batches are staffed</h3><p>Every planned or active batch has a lead teacher.</p></div>
+        <?php else: ?>
+            <div class="list">
+                <?php foreach ($batchesWithoutLead as $b): ?>
+                    <div class="list-item">
+                        <div class="flex-1">
+                            <h4><?= e($b['batch_name']) ?></h4>
+                            <p><?= e($b['course_name']) ?> · starts <?= e(format_date($b['start_date'])) ?> · <?= (int) $b['teacher_count'] ?> assistant(s)</p>
+                        </div>
+                        <a class="btn btn-secondary btn-sm" href="<?= e(url('coordinator/batches.php', ['batch_id' => $b['batch_id']])) ?>"><i class="fa-solid fa-user-plus"></i> Assign</a>
+                    </div>
+                <?php endforeach; ?>
             </div>
-
-            <div>
-                <p>Course</p>
-                <h3>1</h3>
-                <span>Academic course</span>
-            </div>
-
-        </article>
-
-
-        <article class="overview-card">
-
-            <div class="overview-icon">
-                <i class="fas fa-layer-group"></i>
-            </div>
-
-            <div>
-                <p>Modules</p>
-                <h3>4</h3>
-                <span>Course modules</span>
-            </div>
-
-        </article>
-
-
-        <article class="overview-card">
-
-            <div class="overview-icon">
-                <i class="fas fa-chart-line"></i>
-            </div>
-
-            <div>
-                <p>Course Progress</p>
-                <h3>50%</h3>
-                <span>Overall completion</span>
-            </div>
-
-        </article>
-
-
-        <article class="overview-card">
-
-            <div class="overview-icon">
-                <i class="fas fa-clock"></i>
-            </div>
-
-            <div>
-                <p>Pending Reviews</p>
-                <h3>2</h3>
-                <span>Require attention</span>
-            </div>
-
-        </article>
-
+        <?php endif; ?>
     </section>
+</div>
 
-
-
-    <!-- ==================================================
-         ACADEMIC PLANNING
-    =================================================== -->
-
-   <section class="dashboard-feature-section planning-section">
-
-
-        <div class="feature-section-heading">
-
-            <div class="section-heading-icon">
-                <i class="fas fa-calendar-check"></i>
-            </div>
-
-            <div>
-                <h2>Academic Planning</h2>
-                <p>Plan and coordinate academic activities.</p>
-            </div>
-
+<section class="card mt-4">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-hourglass-half"></i> Waiting for your review</h2>
+        <a class="btn btn-ghost btn-sm" href="<?= e(url('coordinator/learning_resources.php')) ?>">Open queue</a>
+    </div>
+    <?php if (!$pendingResources): ?>
+        <div class="empty-state"><i class="fa-solid fa-inbox"></i><p>No resources are waiting for approval.</p></div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Resource</th><th>Course</th><th>Uploaded by</th><th>Uploaded</th></tr></thead>
+                <tbody>
+                <?php foreach ($pendingResources as $r): ?>
+                    <tr>
+                        <td><div class="cell-main"><?= e($r['title']) ?></div><span class="cell-sub"><?= e(ucwords(str_replace('_', ' ', $r['resource_type']))) ?></span></td>
+                        <td><?= e($r['course_name']) ?></td>
+                        <td><?= e($r['uploader']) ?></td>
+                        <td><?= e(time_ago($r['upload_date'])) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
+    <?php endif; ?>
+</section>
 
-
-        <div class="professional-feature-grid">
-
-
-            <a href="courses.php" class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-book-open"></i>
-                </div>
-
-                <div>
-                    <h3>Course Overview</h3>
-                    <p>View and coordinate the academic course.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
+<section class="mt-4">
+    <h2 class="section-title"><i class="fa-solid fa-bolt"></i> Quick links</h2>
+    <div class="grid-3">
+        <?php foreach ($quickLinks as [$href, $icon, $tone, $title, $text]): ?>
+            <a class="dashboard-card" href="<?= e(url($href)) ?>">
+                <span class="card-icon <?= e($tone) ?>"><i class="fa-solid fa-<?= e($icon) ?>"></i></span>
+                <h3><?= e($title) ?></h3>
+                <p><?= e($text) ?></p>
             </a>
-
-
-
-            <a href="academic_schedules.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-calendar-alt"></i>
-                </div>
-
-                <div>
-                    <h3>Academic Schedules</h3>
-                    <p>Create and manage academic schedules.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="semester_plans.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-calendar-week"></i>
-                </div>
-
-                <div>
-                    <h3>Semester Plans</h3>
-                    <p>Plan and organize semester activities.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="Review_assignments.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-chalkboard-teacher"></i>
-                </div>
-
-                <div>
-                    <h3>Review Assignments</h3>
-                    <p>Review teacher and module assignments.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="exam_schedules.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-file-alt"></i>
-                </div>
-
-                <div>
-                    <h3>Examination Schedules</h3>
-                    <p>Plan and review examination schedules.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-        </div>
-
-    </section>
-
-
-
-    <!-- ==================================================
-         ACADEMIC MONITORING
-    =================================================== -->
-
-    <section class="dashboard-feature-section monitoring-section">
-
-
-        <div class="feature-section-heading">
-
-            <div class="section-heading-icon">
-                <i class="fas fa-chart-line"></i>
-            </div>
-
-            <div>
-                <h2>Academic Monitoring</h2>
-                <p>Monitor progress, performance and engagement.</p>
-            </div>
-
-        </div>
-
-
-        <div class="professional-feature-grid">
-
-
-            <a href="course_progress.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-chart-line"></i>
-                </div>
-
-                <div>
-                    <h3>Course Completion</h3>
-                    <p>Monitor module and course completion.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="teacher_performance.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-user-check"></i>
-                </div>
-
-                <div>
-                    <h3>Teacher Performance</h3>
-                    <p>Review teaching activity and performance.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="student_engagement.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-users"></i>
-                </div>
-
-                <div>
-                    <h3>Student Engagement</h3>
-                    <p>Monitor student participation and engagement.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="attendance_statistics.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-clipboard-check"></i>
-                </div>
-
-                <div>
-                    <h3>Attendance Statistics</h3>
-                    <p>Review student attendance information.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-        </div>
-
-    </section>
-
-
-
-    <!-- ==================================================
-         CONTENT QUALITY MANAGEMENT
-    =================================================== -->
-
-    <section class="dashboard-feature-section quality-section">
-
-        <div class="feature-section-heading">
-
-            <div class="section-heading-icon">
-                <i class="fas fa-shield-alt"></i>
-            </div>
-
-            <div>
-                <h2>Content Quality Management</h2>
-                <p>Review and maintain academic content quality.</p>
-            </div>
-
-        </div>
-
-
-        <div class="professional-feature-grid">
-
-
-            <a href="learning_resources.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-folder-open"></i>
-                </div>
-
-                <div>
-                    <h3>Learning Resources</h3>
-                    <p>Manage and approve learning resources.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="recording_reviews.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-video"></i>
-                </div>
-
-                <div>
-                    <h3>Recording Reviews</h3>
-                    <p>Review uploaded course recordings.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="content_standards.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-check-circle"></i>
-                </div>
-
-                <div>
-                    <h3>Content Standards</h3>
-                    <p>Ensure academic content meets standards.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="question_bank.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-question-circle"></i>
-                </div>
-
-                <div>
-                    <h3>Question Bank</h3>
-                    <p>Maintain questions for assessments.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-        </div>
-
-    </section>
-
-
-
-    <!-- ==================================================
-         REPORTING & COMMUNICATION
-    =================================================== -->
-
-    <section class="dashboard-feature-section reporting-section">
-
-        <div class="feature-section-heading">
-
-            <div class="section-heading-icon">
-                <i class="fas fa-chart-bar"></i>
-            </div>
-
-            <div>
-                <h2>Reporting & Communication</h2>
-                <p>Review academic performance and communicate updates.</p>
-            </div>
-
-        </div>
-
-
-        <div class="professional-feature-grid">
-
-
-            <a href="academic_reports.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-chart-bar"></i>
-                </div>
-
-                <div>
-                    <h3>Academic Reports</h3>
-                    <p>Generate and review academic reports.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="institute_performance.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-chart-pie"></i>
-                </div>
-
-                <div>
-                    <h3>Institute Performance</h3>
-                    <p>Track overall academic performance.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="learning_outcomes.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-graduation-cap"></i>
-                </div>
-
-                <div>
-                    <h3>Learning Outcomes</h3>
-                    <p>Monitor achievement of learning outcomes.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-
-            <a href="announcements.php"
-               class="professional-feature-card">
-
-                <div class="feature-icon">
-                    <i class="fas fa-bullhorn"></i>
-                </div>
-
-                <div>
-                    <h3>Announcements</h3>
-                    <p>Publish academic announcements.</p>
-                </div>
-
-                <i class="fas fa-arrow-right feature-arrow"></i>
-
-            </a>
-
-
-        </div>
-
-    </section>
+        <?php endforeach; ?>
+    </div>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>

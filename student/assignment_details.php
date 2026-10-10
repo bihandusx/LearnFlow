@@ -1,325 +1,217 @@
 <?php
+/**
+ * Assignment details (student).
+ *   GET  ?id={assessment_id}  brief, instructions and the student's submission
+ *   POST submit_assignment    first submission (file and/or text; Late after the due date)
+ * Edit / delete go through edit_submission.php and delete_submission.php.
+ */
 require __DIR__ . '/includes/bootstrap.php';
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+require __DIR__ . '/includes/uploads.php';
 
-if (!isset($_SESSION['user_id'], $_SESSION['role']) || $_SESSION['role'] !== 'Student') {
-    header("Location: ../auth/login.php");
-    exit();
-}
+$studentId = (int) Auth::id();
+$assignmentId = input_int('id');
 
-$studentId = (int) $_SESSION['user_id'];
-$assignmentId = isset($_GET['id']) ? (int) $_GET['id'] : 0;
-
-if ($assignmentId <= 0) {
-    header("Location: assignments.php");
-    exit();
-}
-
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-
-function safeStoredSubmissionPath(string $storedPath): ?string
-{
-    if ($storedPath === '') {
-        return null;
-    }
-
-    $basename = basename($storedPath);
-    if ($basename === '' || $basename === '.' || $basename === '..') {
-        return null;
-    }
-
-    return '../uploads/assignment_submissions/' . $basename;
-}
-
-function uploadAssignmentFile(array $file, int $studentId, int $assignmentId, int $maxMb): array
-{
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-        return ['path' => null, 'error' => null];
-    }
-
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        return ['path' => null, 'error' => 'The file upload failed.'];
-    }
-
-    $maxBytes = max(1, $maxMb) * 1024 * 1024;
-    if ((int) $file['size'] > $maxBytes) {
-        return ['path' => null, 'error' => "The file is too large. Maximum size is {$maxMb} MB."];
-    }
-
-    $originalName = basename((string) $file['name']);
-    $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-    $allowedExtensions = ['pdf', 'doc', 'docx', 'zip', 'txt'];
-
-    if (!in_array($extension, $allowedExtensions, true)) {
-        return ['path' => null, 'error' => 'Allowed file types: PDF, DOC, DOCX, ZIP and TXT.'];
-    }
-
-    $uploadDirectory = '../uploads/assignment_submissions/';
-    if (!is_dir($uploadDirectory) && !mkdir($uploadDirectory, 0775, true)) {
-        return ['path' => null, 'error' => 'Unable to create the assignment upload directory.'];
-    }
-
-    $newFileName = sprintf(
-        'submission_%d_%d_%s.%s',
-        $studentId,
-        $assignmentId,
-        bin2hex(random_bytes(8)),
-        $extension
-    );
-
-    $targetPath = $uploadDirectory . $newFileName;
-
-    if (!move_uploaded_file($file['tmp_name'], $targetPath)) {
-        return ['path' => null, 'error' => 'Unable to save the uploaded assignment file.'];
-    }
-
-    return ['path' => $targetPath, 'error' => null];
-}
-
-$stmt = $conn->prepare("
-    SELECT
-        a.assessment_id,
-        a.batch_id,
-        a.title,
-        a.description,
-        a.open_date,
-        a.close_date,
-        a.total_marks,
-        a.status AS assessment_status,
-
-        ass.due_date,
-        ass.instructions,
-        ass.submission_type,
-        ass.max_file_size_mb,
-        ass.allow_late_submission,
-
-        b.batch_name,
-        c.course_id,
-        c.course_name,
-        teacher.fullname AS teacher_name,
-        e.enrollment_status
-
-    FROM assessments a
-    INNER JOIN assignments ass ON ass.assignment_id = a.assessment_id
-    INNER JOIN batches b ON b.batch_id = a.batch_id
-    INNER JOIN courses c ON c.course_id = b.course_id
-    INNER JOIN user_accounts teacher ON teacher.user_id = a.teacher_id
-    INNER JOIN enrollments e
-        ON e.batch_id = b.batch_id
-       AND e.student_id = ?
-
-    WHERE a.assessment_id = ?
-      AND a.assessment_type = 'assignment'
-      AND a.status IN ('published', 'closed')
-      AND e.enrollment_status IN ('Active', 'Completed')
-    LIMIT 1
-");
-$stmt->bind_param("ii", $studentId, $assignmentId);
-$stmt->execute();
-$assignment = $stmt->get_result()->fetch_assoc();
-$stmt->close();
+$assignment = Db::one($conn, "
+    SELECT a.assessment_id, a.batch_id, a.title, a.description, a.open_date, a.close_date, a.total_marks,
+           a.status AS assessment_status, ass.due_date, ass.instructions, ass.submission_type,
+           ass.max_file_size_mb, ass.allow_late_submission,
+           b.batch_name, c.course_id, c.course_name, teacher.fullname AS teacher_name, e.enrollment_status
+      FROM assessments a
+      JOIN assignments ass ON ass.assignment_id = a.assessment_id
+      JOIN batches b ON b.batch_id = a.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+      JOIN user_accounts teacher ON teacher.user_id = a.teacher_id
+      JOIN enrollments e ON e.batch_id = b.batch_id AND e.student_id = ?
+     WHERE a.assessment_id = ?
+       AND a.assessment_type = 'assignment'
+       AND a.status IN ('published','closed')
+       AND e.enrollment_status IN ('Active','Completed')
+     LIMIT 1", [$studentId, $assignmentId]);
 
 if (!$assignment) {
-    header("Location: assignments.php");
-    exit();
+    Flash::error('That assignment is not available.');
+    redirect('student/assignments.php');
 }
 
-$submissionStmt = $conn->prepare("
-    SELECT
-        submission_id,
-        assignment_id,
-        student_id,
-        file_url,
-        text_answer,
-        submission_date,
-        submission_status,
-        marks,
-        feedback,
-        graded_at
-    FROM assignment_submissions
-    WHERE assignment_id = ?
-      AND student_id = ?
-    LIMIT 1
-");
-$submissionStmt->bind_param("ii", $assignmentId, $studentId);
-$submissionStmt->execute();
-$currentSubmission = $submissionStmt->get_result()->fetch_assoc() ?: null;
-$submissionStmt->close();
+$submission = Db::one($conn, "
+    SELECT submission_id, file_url, text_answer, submission_date, submission_status, marks, feedback, graded_at
+      FROM assignment_submissions
+     WHERE assignment_id = ? AND student_id = ?
+     LIMIT 1", [$assignmentId, $studentId]);
 
-$successMessage = $_SESSION['assignment_success'] ?? '';
-unset($_SESSION['assignment_success']);
-$errorMessage = '';
-
+$selfUrl = url('student/assignment_details.php', ['id' => $assignmentId]);
 $now = new DateTime();
 $openReached = empty($assignment['open_date']) || $now >= new DateTime($assignment['open_date']);
+$closeNotReached = empty($assignment['close_date']) || $now <= new DateTime($assignment['close_date']);
 $duePassed = !empty($assignment['due_date']) && $now > new DateTime($assignment['due_date']);
 $allowLate = (bool) $assignment['allow_late_submission'];
 $activeEnrollment = $assignment['enrollment_status'] === 'Active';
 $published = $assignment['assessment_status'] === 'published';
+$maxFileSizeMb = (int) ($assignment['max_file_size_mb'] ?: 10);
+$type = $assignment['submission_type'];
 
-$canSubmit = $activeEnrollment && $published && $openReached && (!$duePassed || $allowLate) && !$currentSubmission;
+$canSubmit = !$submission && $activeEnrollment && $published && $openReached && $closeNotReached && (!$duePassed || $allowLate);
+$canEdit = $submission && $submission['submission_status'] !== 'Graded' && $activeEnrollment && $published
+    && $openReached && $closeNotReached && (!$duePassed || $allowLate);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_assignment'])) {
-    $csrf = $_POST['csrf_token'] ?? '';
+$error = '';
+if (is_post() && isset($_POST['submit_assignment'])) {
+    if (!$canSubmit) {
+        Flash::error('This assignment is not accepting a new submission.');
+        redirect($selfUrl);
+    }
 
-    if (!hash_equals($_SESSION['csrf_token'], $csrf)) {
-        $errorMessage = 'Invalid request. Please refresh the page and try again.';
-    } elseif (!$canSubmit) {
-        $errorMessage = 'This assignment is not currently accepting a new submission.';
-    } else {
-        $textAnswer = trim($_POST['submission_text'] ?? '');
-        $submissionType = $assignment['submission_type'];
-        $maxFileSizeMb = (int) ($assignment['max_file_size_mb'] ?: 10);
-        $upload = uploadAssignmentFile($_FILES['assignment_file'] ?? [], $studentId, $assignmentId, $maxFileSizeMb);
+    $textAnswer = input('submission_text');
+    $upload = in_array($type, ['file', 'both'], true)
+        ? student_store_submission($_FILES['assignment_file'] ?? [], $studentId, $assignmentId, $maxFileSizeMb)
+        : ['path' => null, 'error' => null];
+    $filePath = $upload['path'];
 
-        if ($upload['error']) {
-            $errorMessage = $upload['error'];
-        } else {
-            $filePath = $upload['path'];
+    if ($upload['error']) {
+        $error = $upload['error'];
+    } elseif ($type === 'file' && !$filePath) {
+        $error = 'This assignment requires a file.';
+    } elseif ($type === 'text' && $textAnswer === '') {
+        $error = 'This assignment requires a text answer.';
+    } elseif ($type === 'both' && $textAnswer === '' && !$filePath) {
+        $error = 'Enter a text answer or upload a file.';
+    }
 
-            if ($submissionType === 'file' && !$filePath) {
-                $errorMessage = 'This assignment requires a file submission.';
-            } elseif ($submissionType === 'text' && $textAnswer === '') {
-                $errorMessage = 'This assignment requires a text answer.';
-            } elseif ($submissionType === 'both' && $textAnswer === '' && !$filePath) {
-                $errorMessage = 'Enter a text answer or upload a file.';
-            } else {
-                try {
-                    $status = $duePassed ? 'Late' : 'Submitted';
-                    $insert = $conn->prepare("
-                        INSERT INTO assignment_submissions
-                            (assignment_id, student_id, file_url, text_answer, submission_status)
-                        VALUES (?, ?, ?, ?, ?)
-                    ");
-                    $insert->bind_param("iisss", $assignmentId, $studentId, $filePath, $textAnswer, $status);
-                    $insert->execute();
-                    $insert->close();
-
-                    $_SESSION['assignment_success'] = 'Assignment submitted successfully.';
-                    header("Location: assignment_details.php?id=" . $assignmentId);
-                    exit();
-                } catch (Throwable $e) {
-                    if ($filePath && file_exists($filePath)) {
-                        @unlink($filePath);
-                    }
-                    $errorMessage = 'The assignment could not be submitted. Please try again.';
-                }
-            }
+    if ($error === '') {
+        try {
+            Db::insert($conn, 'INSERT INTO assignment_submissions (assignment_id, student_id, file_url, text_answer, submission_status) VALUES (?, ?, ?, ?, ?)',
+                [$assignmentId, $studentId, $filePath, $textAnswer !== '' ? $textAnswer : null, $duePassed ? 'Late' : 'Submitted']);
+            Flash::success('Assignment submitted.');
+            redirect($selfUrl);
+        } catch (Throwable $e) {
+            $error = Db::friendlyError($e, 'The assignment could not be submitted. Please try again.');
         }
+    }
+    student_delete_upload($filePath);
+}
+
+$lockedReason = '';
+if (!$submission && !$canSubmit) {
+    if (!$activeEnrollment) {
+        $lockedReason = 'Only actively enrolled students can submit work.';
+    } elseif (!$published) {
+        $lockedReason = 'This assignment is closed.';
+    } elseif (!$openReached) {
+        $lockedReason = 'This assignment opens on ' . format_datetime($assignment['open_date']) . '.';
+    } elseif (!$closeNotReached || ($duePassed && !$allowLate)) {
+        $lockedReason = 'The deadline has passed and late submissions are not allowed.';
+    } else {
+        $lockedReason = 'This assignment is not accepting submissions.';
     }
 }
 
-$maxFileSizeMb = (int) ($assignment['max_file_size_mb'] ?: 10);
-$pageTitle = 'Assignment Details';
-$activeNav = 'assignment_details.php';
+$pageTitle = $assignment['title'];
+$pageSubtitle = $assignment['course_name'] . ' · ' . $assignment['batch_name'];
 require '../includes/layout_top.php';
 ?>
+<div class="page-actions">
+    <a href="<?= e(url('student/assignments.php')) ?>" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i> All assignments</a>
+</div>
 
-            <?php if ($successMessage !== ''): ?>
-                <div style="margin-bottom:20px;padding:14px 16px;border-radius:12px;background:#ecfdf5;color:#166534;border:1px solid #bbf7d0;"><i class="fas fa-circle-check"></i> <?= e($successMessage) ?></div>
-            <?php endif; ?>
-            <?php if ($errorMessage !== ''): ?>
-                <div style="margin-bottom:20px;padding:14px 16px;border-radius:12px;background:#fef2f2;color:#991b1b;border:1px solid #fecaca;"><i class="fas fa-circle-exclamation"></i> <?= e($errorMessage) ?></div>
-            <?php endif; ?>
+<?php if ($error !== ''): ?>
+    <div class="alert alert-danger"><i class="fa-solid fa-circle-exclamation"></i><span><?= e($error) ?></span></div>
+<?php endif; ?>
 
-            <section class="assignment-detail-section">
-                <div class="assignment-detail-header">
-                    <div><p class="card-label"><?= e($assignment['course_name']) ?> / <?= e($assignment['batch_name']) ?></p><h2><?= e($assignment['title']) ?></h2><p>Teacher: <?= e($assignment['teacher_name']) ?></p></div>
-                    <a href="assignments.php" class="secondary-btn"><i class="fas fa-arrow-left"></i>Back</a>
-                </div>
+<div class="grid-2 align-start">
+    <section class="card">
+        <div class="card-header">
+            <h2><i class="fa-solid fa-file-lines"></i> Brief</h2>
+            <?= status_badge($assignment['assessment_status']) ?>
+        </div>
+        <div class="card-body">
+            <h3 class="section-label">Description</h3>
+            <p><?= nl2br(e($assignment['description'] ?: 'No description provided.')) ?></p>
+            <h3 class="section-label mt-2">Instructions</h3>
+            <p><?= nl2br(e($assignment['instructions'] ?: 'No additional instructions provided.')) ?></p>
+        </div>
+    </section>
 
-                <div class="assignment-info-grid">
-                    <div class="assignment-info-item"><div class="assignment-info-icon"><i class="fas fa-calendar-plus"></i></div><div><span>Opens</span><strong><?= e($assignment['open_date'] ?: 'Immediately') ?></strong></div></div>
-                    <div class="assignment-info-item"><div class="assignment-info-icon"><i class="fas fa-calendar-xmark"></i></div><div><span>Due</span><strong><?= e($assignment['due_date']) ?></strong></div></div>
-                    <div class="assignment-info-item"><div class="assignment-info-icon"><i class="fas fa-star"></i></div><div><span>Total Marks</span><strong><?= e($assignment['total_marks']) ?></strong></div></div>
-                    <div class="assignment-info-item"><div class="assignment-info-icon"><i class="fas fa-upload"></i></div><div><span>Submission</span><strong><?= e(ucfirst($assignment['submission_type'])) ?></strong></div></div>
-                </div>
+    <section class="card">
+        <div class="card-header"><h2><i class="fa-solid fa-circle-info"></i> Details</h2></div>
+        <div class="card-body">
+            <dl class="kv-list">
+                <dt>Teacher</dt><dd><?= e($assignment['teacher_name']) ?></dd>
+                <dt>Opens</dt><dd><?= $assignment['open_date'] ? e(format_datetime($assignment['open_date'])) : 'Immediately' ?></dd>
+                <dt>Due</dt><dd><?= e(format_datetime($assignment['due_date'])) ?><?= $duePassed ? ' <span class="badge badge-danger">Past due</span>' : '' ?></dd>
+                <?php if ($assignment['close_date']): ?><dt>Closes</dt><dd><?= e(format_datetime($assignment['close_date'])) ?></dd><?php endif; ?>
+                <dt>Late work</dt><dd><?= $allowLate ? 'Accepted (marked Late)' : 'Not accepted' ?></dd>
+                <dt>Total marks</dt><dd><?= e(amount($assignment['total_marks'])) ?></dd>
+                <dt>Submission</dt><dd><?= e(['file' => 'File upload', 'text' => 'Text answer', 'both' => 'File and/or text'][$type] ?? $type) ?></dd>
+                <?php if ($type !== 'text'): ?><dt>Max file size</dt><dd><?= $maxFileSizeMb ?> MB</dd><?php endif; ?>
+            </dl>
+        </div>
+    </section>
+</div>
 
-                <div class="assignment-description-box"><h3>Description</h3><p><?= nl2br(e($assignment['description'] ?: 'No description provided.')) ?></p></div>
-                <div class="assignment-description-box"><h3>Instructions</h3><p><?= nl2br(e($assignment['instructions'] ?: 'No additional instructions provided.')) ?></p></div>
-            </section>
-
-            <section class="assignment-detail-section" style="margin-top:24px;">
-                <?php if ($currentSubmission): ?>
-                    <div class="assignment-detail-header"><div><p class="card-label">Submission</p><h2>Your Submission</h2></div></div>
-                    <div class="assignment-submitted-card">
-                        <div class="assignment-submission-info">
-                            <div><span>Status</span><strong><?= e($currentSubmission['submission_status']) ?></strong></div>
-                            <div><span>Submitted</span><strong><?= e($currentSubmission['submission_date']) ?></strong></div>
-                            <div><span>Marks</span><strong><?= $currentSubmission['marks'] !== null ? e($currentSubmission['marks']) . ' / ' . e($assignment['total_marks']) : 'Not graded yet' ?></strong></div>
-                            <div><span>Feedback</span><strong><?= e($currentSubmission['feedback'] ?: 'No feedback yet') ?></strong></div>
-                        </div>
-
-                        <?php if (!empty($currentSubmission['text_answer'])): ?>
-                            <div class="assignment-content-block"><p><?= nl2br(e($currentSubmission['text_answer'])) ?></p></div>
-                        <?php endif; ?>
-
-                        <?php if (!empty($currentSubmission['file_url'])): ?>
-                            <?php $safeFile = safeStoredSubmissionPath($currentSubmission['file_url']); ?>
-                            <?php if ($safeFile): ?>
-                                <div class="assignment-file-area"><a class="secondary-btn" href="<?= e($safeFile) ?>" target="_blank" rel="noopener"><i class="fas fa-file-arrow-down"></i>Open Submitted File</a></div>
-                            <?php endif; ?>
-                        <?php endif; ?>
-
-                        <?php
-                        $editable = $currentSubmission['submission_status'] !== 'Graded'
-                            && $activeEnrollment
-                            && $published
-                            && (!$duePassed || $allowLate);
-                        ?>
-
-                        <?php if ($editable): ?>
-                            <div class="assignment-crud-actions">
-                                <a class="primary-btn" href="edit_submission.php?id=<?= (int) $currentSubmission['submission_id'] ?>"><i class="fas fa-pen"></i>Edit Submission</a>
-                                <form method="POST" action="delete_submission.php" onsubmit="return confirm('Delete this assignment submission?');">
-                                    <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
-                                    <input type="hidden" name="submission_id" value="<?= (int) $currentSubmission['submission_id'] ?>">
-                                    <button type="submit" class="secondary-btn"><i class="fas fa-trash"></i>Delete Submission</button>
-                                </form>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                <?php else: ?>
-                    <div class="assignment-detail-header"><div><p class="card-label">Submit Work</p><h2>Assignment Submission</h2><p>Maximum file size: <?= $maxFileSizeMb ?> MB.</p></div></div>
-
-                    <?php if ($canSubmit): ?>
-                        <form method="POST" enctype="multipart/form-data" class="assignment-submit-form">
-                            <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
-
-                            <?php if (in_array($assignment['submission_type'], ['text', 'both'], true)): ?>
-                                <div><label for="submission_text"><strong>Text Answer</strong></label><textarea id="submission_text" name="submission_text" class="assignment-textarea" rows="8" placeholder="Enter your answer here"></textarea></div>
-                            <?php endif; ?>
-
-                            <?php if (in_array($assignment['submission_type'], ['file', 'both'], true)): ?>
-                                <div class="assignment-upload-box"><i class="fas fa-cloud-arrow-up"></i><div><strong>Upload Assignment File</strong><p>PDF, DOC, DOCX, ZIP or TXT. Max <?= $maxFileSizeMb ?> MB.</p></div><input type="file" name="assignment_file" accept=".pdf,.doc,.docx,.zip,.txt"></div>
-                            <?php endif; ?>
-
-                            <div class="form-actions"><button type="submit" name="submit_assignment" class="primary-btn"><i class="fas fa-paper-plane"></i>Submit Assignment</button></div>
-                        </form>
-                    <?php else: ?>
-                        <div class="assignment-empty-state">
-                            <div class="assignment-empty-icon"><i class="fas fa-lock"></i></div>
-                            <h3>Submission Not Available</h3>
-                            <p>
-                                <?php
-                                if (!$activeEnrollment) {
-                                    echo 'Only actively enrolled students can submit work.';
-                                } elseif (!$published) {
-                                    echo 'This assignment is closed.';
-                                } elseif (!$openReached) {
-                                    echo 'This assignment has not opened yet.';
-                                } elseif ($duePassed && !$allowLate) {
-                                    echo 'The deadline has passed and late submissions are not allowed.';
-                                } else {
-                                    echo 'This assignment is not accepting submissions.';
-                                }
-                                ?>
-                            </p>
-                        </div>
-                    <?php endif; ?>
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-paper-plane"></i> Your submission</h2>
+        <?php if ($submission): ?><?= status_badge($submission['submission_status']) ?><?php endif; ?>
+    </div>
+    <div class="card-body">
+        <?php if ($submission): ?>
+            <dl class="kv-list">
+                <dt>Submitted</dt><dd><?= e(format_datetime($submission['submission_date'])) ?></dd>
+                <dt>Marks</dt><dd><?= $submission['marks'] !== null ? '<strong>' . e(amount($submission['marks'])) . '</strong> / ' . e(amount($assignment['total_marks'])) : 'Not graded yet' ?></dd>
+                <?php if ($submission['graded_at']): ?><dt>Graded</dt><dd><?= e(format_datetime($submission['graded_at'])) ?></dd><?php endif; ?>
+                <dt>Feedback</dt><dd><?= $submission['feedback'] ? nl2br(e($submission['feedback'])) : '<span class="text-muted">No feedback yet</span>' ?></dd>
+                <?php if (!empty($submission['file_url'])): ?>
+                    <dt>File</dt>
+                    <dd>
+                        <a class="btn btn-ghost btn-sm" href="<?= e(url('student/submission_file.php', ['id' => (int) $submission['submission_id']])) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-eye"></i> Open</a>
+                        <a class="btn btn-ghost btn-sm" href="<?= e(url('student/submission_file.php', ['id' => (int) $submission['submission_id'], 'download' => 1])) ?>"><i class="fa-solid fa-download"></i> <?= e(basename($submission['file_url'])) ?></a>
+                    </dd>
                 <?php endif; ?>
-            </section>
+            </dl>
+            <?php if (!empty($submission['text_answer'])): ?>
+                <h3 class="section-label mt-2">Text answer</h3>
+                <div class="message-body"><?= nl2br(e($submission['text_answer'])) ?></div>
+            <?php endif; ?>
+            <?php if ($canEdit): ?>
+                <div class="form-actions">
+                    <form method="post" action="<?= e(url('student/delete_submission.php')) ?>" data-confirm="Delete this submission? Your uploaded file will be removed.">
+                        <?= Csrf::field() ?>
+                        <input type="hidden" name="submission_id" value="<?= (int) $submission['submission_id'] ?>">
+                        <button type="submit" class="btn btn-danger-soft"><i class="fa-solid fa-trash"></i> Delete</button>
+                    </form>
+                    <a class="btn btn-primary" href="<?= e(url('student/edit_submission.php', ['id' => (int) $submission['submission_id']])) ?>"><i class="fa-solid fa-pen"></i> Edit submission</a>
+                </div>
+            <?php endif; ?>
+        <?php elseif ($canSubmit): ?>
+            <?php if ($duePassed): ?>
+                <div class="alert alert-warning mb-2"><i class="fa-solid fa-clock"></i><span>The due date has passed. Your work will be marked <strong>Late</strong>.</span></div>
+            <?php endif; ?>
+            <form method="post" enctype="multipart/form-data" class="form-grid cols-1" novalidate>
+                <?= Csrf::field() ?>
+                <?php if (in_array($type, ['text', 'both'], true)): ?>
+                    <div class="form-field">
+                        <label for="submission_text">Text answer</label>
+                        <textarea id="submission_text" name="submission_text" class="form-control" rows="8" placeholder="Enter your answer here"><?= old('submission_text') ?></textarea>
+                    </div>
+                <?php endif; ?>
+                <?php if (in_array($type, ['file', 'both'], true)): ?>
+                    <div class="form-field">
+                        <label for="assignment_file">File</label>
+                        <input type="file" id="assignment_file" name="assignment_file" class="form-control" accept=".pdf,.doc,.docx,.zip,.txt">
+                        <span class="field-hint">PDF, DOC, DOCX, ZIP or TXT. Maximum <?= $maxFileSizeMb ?> MB.</span>
+                    </div>
+                <?php endif; ?>
+                <div class="form-actions">
+                    <button type="submit" name="submit_assignment" value="1" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Submit assignment</button>
+                </div>
+            </form>
+        <?php else: ?>
+            <div class="empty-state">
+                <i class="fa-solid fa-lock"></i>
+                <h3>Submission not available</h3>
+                <p><?= e($lockedReason) ?></p>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>

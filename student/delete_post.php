@@ -1,55 +1,37 @@
 <?php
+/**
+ * Delete one of the student's own discussion posts (POST only).
+ * Replies are removed by ON DELETE CASCADE.
+ */
 require __DIR__ . '/includes/bootstrap.php';
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-if (!isset($_SESSION['user_id'], $_SESSION['role']) || $_SESSION['role'] !== 'Student') {
-    header("Location: ../auth/login.php"); exit();
-}
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header("Location: discussions.php"); exit();
-}
-$userId = (int)$_SESSION['user_id'];
-$postId = (int)($_POST['post_id'] ?? 0);
-$token = $_POST['csrf_token'] ?? '';
-if ($postId <= 0 || empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $token)) {
-    header("Location: discussions.php"); exit();
+if (!is_post()) {
+    abort(405, 'Posts can only be deleted from the discussion page.');
 }
 
-$stmt = $conn->prepare("
+$userId = (int) Auth::id();
+$postId = input_int('post_id');
+
+$forumId = (int) Db::value($conn, "
     SELECT dp.forum_id
-    FROM discussion_posts dp
-    INNER JOIN discussion_forums df ON df.forum_id = dp.forum_id
-    INNER JOIN batches b ON b.batch_id = df.batch_id
-    INNER JOIN enrollments e ON e.batch_id = b.batch_id AND e.student_id = ?
-    WHERE dp.post_id = ? AND dp.user_id = ?
-      AND df.status = 'open'
-      AND e.enrollment_status = 'Active'
-    LIMIT 1
-");
-$stmt->bind_param("iii", $userId, $postId, $userId);
-$stmt->execute();
-$row = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-if (!$row) { header("Location: discussions.php"); exit(); }
-$forumId = (int)$row['forum_id'];
+      FROM discussion_posts dp
+      JOIN discussion_forums df ON df.forum_id = dp.forum_id
+      JOIN enrollments e ON e.batch_id = df.batch_id AND e.student_id = ?
+     WHERE dp.post_id = ? AND dp.user_id = ?
+       AND df.status = 'open'
+       AND e.enrollment_status = 'Active'
+     LIMIT 1", [$userId, $postId, $userId]);
+
+if ($forumId <= 0) {
+    Flash::error('That post cannot be deleted.');
+    redirect('student/discussions.php');
+}
 
 try {
-    /* Replies are removed automatically by ON DELETE CASCADE. */
-    $stmt = $conn->prepare("DELETE FROM discussion_posts WHERE post_id = ? AND user_id = ?");
-    $stmt->bind_param("ii", $postId, $userId);
-    $stmt->execute();
-    $deleted = $stmt->affected_rows === 1;
-    $stmt->close();
-    if ($deleted) {
-        header("Location: discussion_details.php?id=".$forumId."&deleted=1");
-    } else {
-        $_SESSION['discussion_error'] = 'Discussion post could not be deleted.';
-        header("Location: discussion_details.php?id=".$forumId);
-    }
-    exit();
+    $deleted = Db::exec($conn, 'DELETE FROM discussion_posts WHERE post_id = ? AND user_id = ?', [$postId, $userId]) === 1;
+    $deleted ? Flash::success('Discussion post deleted.') : Flash::error('The discussion post could not be deleted.');
 } catch (Throwable $ex) {
-    $_SESSION['discussion_error'] = 'Unable to delete the discussion post.';
-    header("Location: discussion_details.php?id=".$forumId);
-    exit();
+    Flash::error(Db::friendlyError($ex, 'Unable to delete the discussion post.'));
 }
-?>
+
+redirect(url('student/discussion_details.php', ['id' => $forumId]));

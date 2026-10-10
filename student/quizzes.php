@@ -1,432 +1,192 @@
 <?php
+/**
+ * Quizzes (student).
+ * Quizzes of the student's batches with attempt summary and a status
+ * (upcoming, available, in progress, completed, closed).
+ */
 require __DIR__ . '/includes/bootstrap.php';
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-if (
-    !isset($_SESSION['user_id'], $_SESSION['role']) ||
-    $_SESSION['role'] !== 'Student'
-) {
-    header("Location: ../auth/login.php");
-    exit();
-}
+$studentId = (int) Auth::id();
+$courseFilter = input_int('course_id');
+$statusFilter = input('status', 'all');
+$search = input('search');
 
-$studentId = (int) $_SESSION['user_id'];
-
-function formatDateTimeValue(?string $value): string
-{
-    if (!$value) {
-        return 'Not specified';
-    }
-
-    $timestamp = strtotime($value);
-    return $timestamp ? date('d M Y, h:i A', $timestamp) : $value;
-}
-
-$courseFilter = isset($_GET['course_id']) ? (int) $_GET['course_id'] : 0;
-$statusFilter = trim($_GET['status'] ?? 'all');
-$search = trim($_GET['search'] ?? '');
-
-$allowedStatuses = ['all', 'upcoming', 'available', 'in_progress', 'completed', 'closed'];
-if (!in_array($statusFilter, $allowedStatuses, true)) {
+$statusLabels = ['upcoming' => 'Upcoming', 'available' => 'Available', 'in_progress' => 'In progress', 'completed' => 'Completed', 'closed' => 'Closed'];
+$statusTones = ['upcoming' => 'info', 'available' => 'success', 'in_progress' => 'warning', 'completed' => 'success', 'closed' => 'neutral'];
+if ($statusFilter !== 'all' && !isset($statusLabels[$statusFilter])) {
     $statusFilter = 'all';
 }
 
-/* --------------------------------------------------------------------------
-   Course filter options: only courses the student belongs to.
-   -------------------------------------------------------------------------- */
-$stmt = $conn->prepare("
-    SELECT DISTINCT
-        c.course_id,
-        c.course_name
-    FROM enrollments e
-    INNER JOIN batches b ON b.batch_id = e.batch_id
-    INNER JOIN courses c ON c.course_id = b.course_id
-    WHERE
-        e.student_id = ?
-        AND e.enrollment_status IN ('Active', 'Completed')
-    ORDER BY c.course_name
-");
-$stmt->bind_param("i", $studentId);
-$stmt->execute();
-$courses = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
+$courses = Db::all($conn, "
+    SELECT DISTINCT c.course_id, c.course_name
+      FROM enrollments e
+      JOIN batches b ON b.batch_id = e.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+     WHERE e.student_id = ? AND e.enrollment_status IN ('Active','Completed')
+     ORDER BY c.course_name", [$studentId]);
 
-/* --------------------------------------------------------------------------
-   Load quizzes from enrolled batches plus this student's attempt summary.
-   -------------------------------------------------------------------------- */
-$sql = "
-    SELECT
-        a.assessment_id AS quiz_id,
-        a.batch_id,
-        a.title,
-        a.description,
-        a.open_date,
-        a.close_date,
-        a.total_marks,
-        a.status AS assessment_status,
-
-        q.duration_minutes,
-        q.attempt_limit,
-        q.passing_marks,
-        q.randomize_questions,
-
-        b.batch_name,
-        c.course_id,
-        c.course_name,
-        ua.fullname AS teacher_name,
-        e.enrollment_status,
-
-        COUNT(DISTINCT qq.question_id) AS question_count,
-
-        COALESCE(ast.attempts_used, 0) AS attempts_used,
-        COALESCE(ast.completed_attempts, 0) AS completed_attempts,
-        ast.best_score,
-        ast.latest_score,
-        ast.latest_grade,
-        ast.in_progress_attempt_id
-
-    FROM assessments a
-    INNER JOIN quizzes q
-        ON q.quiz_id = a.assessment_id
-    INNER JOIN batches b
-        ON b.batch_id = a.batch_id
-    INNER JOIN courses c
-        ON c.course_id = b.course_id
-    INNER JOIN enrollments e
-        ON e.batch_id = a.batch_id
-        AND e.student_id = ?
-        AND e.enrollment_status IN ('Active', 'Completed')
-    LEFT JOIN user_accounts ua
-        ON ua.user_id = a.teacher_id
-    LEFT JOIN quiz_questions qq
-        ON qq.quiz_id = a.assessment_id
-    LEFT JOIN (
-        SELECT
-            aa.assessment_id,
-            COUNT(*) AS attempts_used,
-            SUM(aa.attempt_status IN ('submitted', 'graded')) AS completed_attempts,
-            MAX(CASE WHEN aa.attempt_status = 'graded' THEN aa.score END) AS best_score,
-            SUBSTRING_INDEX(
-                GROUP_CONCAT(
-                    IFNULL(aa.score, '')
-                    ORDER BY aa.attempt_number DESC
-                    SEPARATOR ','
-                ),
-                ',',
-                1
-            ) AS latest_score,
-            SUBSTRING_INDEX(
-                GROUP_CONCAT(
-                    IFNULL(aa.grade, '')
-                    ORDER BY aa.attempt_number DESC
-                    SEPARATOR ','
-                ),
-                ',',
-                1
-            ) AS latest_grade,
-            MAX(
-                CASE
-                    WHEN aa.attempt_status = 'in_progress'
-                    THEN aa.attempt_id
-                END
-            ) AS in_progress_attempt_id
-        FROM assessment_attempts aa
-        WHERE aa.student_id = ?
-        GROUP BY aa.assessment_id
-    ) ast
-        ON ast.assessment_id = a.assessment_id
-    WHERE
-        a.assessment_type = 'quiz'
-        AND a.status IN ('published', 'closed')
-";
-
-$params = [$studentId, $studentId];
-$types = "ii";
-
-if ($courseFilter > 0) {
-    $sql .= " AND c.course_id = ? ";
-    $params[] = $courseFilter;
-    $types .= "i";
-}
-
-if ($search !== '') {
-    $sql .= " AND (a.title LIKE ? OR c.course_name LIKE ? OR b.batch_name LIKE ?) ";
-    $like = '%' . $search . '%';
-    $params[] = $like;
-    $params[] = $like;
-    $params[] = $like;
-    $types .= "sss";
-}
-
-$sql .= "
-    GROUP BY
-        a.assessment_id,
-        a.batch_id,
-        a.title,
-        a.description,
-        a.open_date,
-        a.close_date,
-        a.total_marks,
-        a.status,
-        q.duration_minutes,
-        q.attempt_limit,
-        q.passing_marks,
-        q.randomize_questions,
-        b.batch_name,
-        c.course_id,
-        c.course_name,
-        ua.fullname,
-        e.enrollment_status,
-        ast.attempts_used,
-        ast.completed_attempts,
-        ast.best_score,
-        ast.latest_score,
-        ast.latest_grade,
-        ast.in_progress_attempt_id
-    ORDER BY
-        CASE WHEN a.status = 'published' THEN 0 ELSE 1 END,
-        a.open_date DESC,
-        a.assessment_id DESC
-";
-
-$stmt = $conn->prepare($sql);
-$stmt->bind_param($types, ...$params);
-$stmt->execute();
-$quizRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
+$like = '%' . $search . '%';
+$quizRows = Db::all($conn, "
+    SELECT a.assessment_id AS quiz_id, a.title, a.description, a.open_date, a.close_date, a.total_marks,
+           a.status AS assessment_status, q.duration_minutes, q.attempt_limit, q.passing_marks,
+           b.batch_name, c.course_id, c.course_name, ua.fullname AS teacher_name, e.enrollment_status,
+           (SELECT COUNT(*) FROM quiz_questions qq WHERE qq.quiz_id = a.assessment_id) AS question_count,
+           COALESCE(ast.attempts_used, 0) AS attempts_used,
+           COALESCE(ast.completed_attempts, 0) AS completed_attempts,
+           ast.best_score, ast.in_progress_attempt_id
+      FROM assessments a
+      JOIN quizzes q ON q.quiz_id = a.assessment_id
+      JOIN batches b ON b.batch_id = a.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+      JOIN enrollments e ON e.batch_id = a.batch_id AND e.student_id = ? AND e.enrollment_status IN ('Active','Completed')
+      LEFT JOIN user_accounts ua ON ua.user_id = a.teacher_id
+      LEFT JOIN (
+            SELECT aa.assessment_id,
+                   COUNT(*) AS attempts_used,
+                   SUM(aa.attempt_status IN ('submitted','graded')) AS completed_attempts,
+                   MAX(CASE WHEN aa.attempt_status = 'graded' THEN aa.score END) AS best_score,
+                   MAX(CASE WHEN aa.attempt_status = 'in_progress' THEN aa.attempt_id END) AS in_progress_attempt_id
+              FROM assessment_attempts aa
+             WHERE aa.student_id = ?
+             GROUP BY aa.assessment_id
+      ) ast ON ast.assessment_id = a.assessment_id
+     WHERE a.assessment_type = 'quiz'
+       AND a.status IN ('published','closed')
+       AND (? = 0 OR c.course_id = ?)
+       AND (? = '' OR a.title LIKE ? OR c.course_name LIKE ? OR b.batch_name LIKE ?)
+     ORDER BY CASE WHEN a.status = 'published' THEN 0 ELSE 1 END, a.open_date DESC, a.assessment_id DESC",
+    [$studentId, $studentId, $courseFilter, $courseFilter, $search, $like, $like, $like]);
 
 $now = time();
+$counts = array_fill_keys(array_keys($statusLabels), 0);
 $quizzes = [];
-$totalQuizzes = 0;
-$upcomingQuizzes = 0;
-$availableQuizzes = 0;
-$completedQuizzes = 0;
-$inProgressQuizzes = 0;
-
 foreach ($quizRows as $quiz) {
-    $openTimestamp = $quiz['open_date'] ? strtotime($quiz['open_date']) : null;
-    $closeTimestamp = $quiz['close_date'] ? strtotime($quiz['close_date']) : null;
-
-    $beforeOpen = $openTimestamp !== null && $now < $openTimestamp;
-    $afterClose = $closeTimestamp !== null && $now > $closeTimestamp;
-    $isPublished = $quiz['assessment_status'] === 'published';
-    $isEnrollmentActive = $quiz['enrollment_status'] === 'Active';
-    $hasInProgress = !empty($quiz['in_progress_attempt_id']);
+    $beforeOpen = $quiz['open_date'] && $now < strtotime($quiz['open_date']);
+    $afterClose = $quiz['close_date'] && $now > strtotime($quiz['close_date']);
+    $live = $quiz['assessment_status'] === 'published' && $quiz['enrollment_status'] === 'Active';
     $attemptsUsed = (int) $quiz['attempts_used'];
     $attemptLimit = (int) $quiz['attempt_limit'];
-    $completedAttempts = (int) $quiz['completed_attempts'];
+    $completed = (int) $quiz['completed_attempts'];
 
-    /*
-    |--------------------------------------------------------------------------
-    | STUDENT-FACING QUIZ STATUS
-    |--------------------------------------------------------------------------
-    | Completed enrollments may still view historical quiz records, but only an
-    | actively enrolled Student may see a quiz as upcoming/available/in-progress.
-    | Old in-progress attempts are not shown as active after the quiz closes.
-    */
-    if (
-        $hasInProgress &&
-        $isEnrollmentActive &&
-        $isPublished &&
-        !$beforeOpen &&
-        !$afterClose
-    ) {
-        $displayStatus = 'in_progress';
-    } elseif ($completedAttempts > 0 && $attemptsUsed >= $attemptLimit) {
-        $displayStatus = 'completed';
-    } elseif (
-        $isEnrollmentActive &&
-        $isPublished &&
-        $beforeOpen
-    ) {
-        $displayStatus = 'upcoming';
-    } elseif (
-        $isEnrollmentActive &&
-        $isPublished &&
-        !$beforeOpen &&
-        !$afterClose &&
-        $attemptsUsed < $attemptLimit
-    ) {
-        $displayStatus = 'available';
-    } elseif ($completedAttempts > 0) {
-        $displayStatus = 'completed';
+    // Only an actively enrolled student sees a quiz as upcoming / available / in progress.
+    if (!empty($quiz['in_progress_attempt_id']) && $live && !$beforeOpen && !$afterClose) {
+        $status = 'in_progress';
+    } elseif ($completed > 0 && $attemptsUsed >= $attemptLimit) {
+        $status = 'completed';
+    } elseif ($live && $beforeOpen) {
+        $status = 'upcoming';
+    } elseif ($live && !$afterClose && $attemptsUsed < $attemptLimit) {
+        $status = 'available';
     } else {
-        $displayStatus = 'closed';
+        $status = $completed > 0 ? 'completed' : 'closed';
     }
 
-    $quiz['display_status'] = $displayStatus;
-    $quiz['remaining_attempts'] = max(0, $attemptLimit - $attemptsUsed);
-
-    if ($statusFilter !== 'all' && $displayStatus !== $statusFilter) {
-        continue;
-    }
-
-    $quizzes[] = $quiz;
-    $totalQuizzes++;
-
-    if ($displayStatus === 'upcoming') {
-        $upcomingQuizzes++;
-    }
-    if ($displayStatus === 'available') {
-        $availableQuizzes++;
-    }
-    if ($displayStatus === 'completed') {
-        $completedQuizzes++;
-    }
-    if ($displayStatus === 'in_progress') {
-        $inProgressQuizzes++;
+    $quiz['display_status'] = $status;
+    $counts[$status]++;
+    if ($statusFilter === 'all' || $statusFilter === $status) {
+        $quizzes[] = $quiz;
     }
 }
+
 $pageTitle = 'Quizzes';
-$activeNav = 'quizzes.php';
+$pageSubtitle = 'Online quizzes from your enrolled batches';
 require '../includes/layout_top.php';
 ?>
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-icon tone-success"><i class="fa-solid fa-play"></i></span>
+        <div class="stat-body"><div class="stat-label">Available</div><div class="stat-value"><?= $counts['available'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-warning"><i class="fa-solid fa-hourglass-half"></i></span>
+        <div class="stat-body"><div class="stat-label">In progress</div><div class="stat-value"><?= $counts['in_progress'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-info"><i class="fa-solid fa-calendar"></i></span>
+        <div class="stat-body"><div class="stat-label">Upcoming</div><div class="stat-value"><?= $counts['upcoming'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon"><i class="fa-solid fa-circle-check"></i></span>
+        <div class="stat-body"><div class="stat-label">Completed</div><div class="stat-value"><?= $counts['completed'] ?></div></div>
+    </div>
+</div>
 
-            <section class="overview-cards">
-                <article class="summary-card">
-                    <div>
-                        <p class="card-label">Online Assessments</p>
-                        <h2>Attempt quizzes from your enrolled batches.</h2>
-                    </div>
-                    <div class="summary-icon"><i class="fas fa-check-square"></i></div>
-                </article>
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-square-check"></i> Quizzes</h2>
+        <span class="text-muted text-sm"><?= count($quizzes) ?> shown</span>
+    </div>
+    <div class="card-body">
+        <form method="get" class="filter-form">
+            <div class="form-field">
+                <label for="course_id">Course</label>
+                <select id="course_id" name="course_id" class="form-control">
+                    <option value="0">All courses</option>
+                    <?php foreach ($courses as $course): ?>
+                        <option value="<?= (int) $course['course_id'] ?>" <?= $courseFilter === (int) $course['course_id'] ? 'selected' : '' ?>><?= e($course['course_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="status">Status</label>
+                <select id="status" name="status" class="form-control">
+                    <option value="all">All statuses</option>
+                    <?php foreach ($statusLabels as $value => $label): ?>
+                        <option value="<?= e($value) ?>" <?= $statusFilter === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="search">Search</label>
+                <input type="search" id="search" name="search" class="form-control" value="<?= e($search) ?>" placeholder="Quiz, course or batch">
+            </div>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-filter"></i> Apply</button>
+                <a href="<?= e(url('student/quizzes.php')) ?>" class="btn btn-ghost">Reset</a>
+            </div>
+        </form>
+    </div>
 
-                <article class="stat-card">
-                    <div><p class="card-label">Available</p><h3><?php echo $availableQuizzes; ?></h3></div>
-                    <span class="stat-badge">Ready to attempt</span>
-                </article>
-
-                <article class="stat-card">
-                    <div><p class="card-label">In Progress</p><h3><?php echo $inProgressQuizzes; ?></h3></div>
-                    <span class="stat-badge">Resume attempts</span>
-                </article>
-
-                <article class="stat-card">
-                    <div><p class="card-label">Completed</p><h3><?php echo $completedQuizzes; ?></h3></div>
-                    <span class="stat-badge">Submitted / graded</span>
-                </article>
-            </section>
-
-            <section class="course-detail-section">
-                <div class="course-detail-header">
-                    <div>
-                        <p class="card-label">Filter</p>
-                        <h2>Find a Quiz</h2>
-                    </div>
-                </div>
-
-                <form method="GET" action="quizzes.php" class="profile-form">
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label for="course_id">Course</label>
-                            <div class="input-wrapper">
-                                <i class="fas fa-book"></i>
-                                <select id="course_id" name="course_id" style="width:100%;padding:13px 14px 13px 44px;border:1px solid #dfe4ea;border-radius:14px;background:#fff;">
-                                    <option value="0">All Courses</option>
-                                    <?php foreach ($courses as $course): ?>
-                                        <option value="<?php echo (int) $course['course_id']; ?>" <?php echo $courseFilter === (int) $course['course_id'] ? 'selected' : ''; ?>>
-                                            <?php echo e($course['course_name']); ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="status">Status</label>
-                            <div class="input-wrapper">
-                                <i class="fas fa-filter"></i>
-                                <select id="status" name="status" style="width:100%;padding:13px 14px 13px 44px;border:1px solid #dfe4ea;border-radius:14px;background:#fff;">
-                                    <option value="all" <?php echo $statusFilter === 'all' ? 'selected' : ''; ?>>All</option>
-                                    <option value="upcoming" <?php echo $statusFilter === 'upcoming' ? 'selected' : ''; ?>>Upcoming</option>
-                                    <option value="available" <?php echo $statusFilter === 'available' ? 'selected' : ''; ?>>Available</option>
-                                    <option value="in_progress" <?php echo $statusFilter === 'in_progress' ? 'selected' : ''; ?>>In Progress</option>
-                                    <option value="completed" <?php echo $statusFilter === 'completed' ? 'selected' : ''; ?>>Completed</option>
-                                    <option value="closed" <?php echo $statusFilter === 'closed' ? 'selected' : ''; ?>>Closed</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="search">Search</label>
-                            <div class="input-wrapper">
-                                <i class="fas fa-search"></i>
-                                <input type="text" id="search" name="search" value="<?php echo e($search); ?>" placeholder="Quiz, course or batch">
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="form-actions">
-                        <a href="quizzes.php" class="secondary-btn"><i class="fas fa-rotate-left"></i>Clear</a>
-                        <button type="submit" class="primary-btn"><i class="fas fa-filter"></i>Apply Filters</button>
-                    </div>
-                </form>
-            </section>
-
-            <section class="course-detail-section" style="margin-top:24px;">
-                <div class="course-detail-header">
-                    <div>
-                        <p class="card-label">Quiz List</p>
-                        <h2>Quizzes</h2>
-                        <p>Only quizzes from your enrolled batches are shown.</p>
-                    </div>
-                </div>
-
-                <?php if (empty($quizzes)): ?>
-                    <div class="course-empty-state">
-                        <div class="course-empty-icon"><i class="fas fa-check-square"></i></div>
-                        <h3>No Quizzes Found</h3>
-                        <p>No quizzes match the current filters.</p>
-                    </div>
-                <?php else: ?>
-                    <div class="card-grid">
-                        <?php foreach ($quizzes as $quiz): ?>
-                            <?php
-                            $statusLabels = [
-                                'upcoming' => 'Upcoming',
-                                'available' => 'Available',
-                                'in_progress' => 'In Progress',
-                                'completed' => 'Completed',
-                                'closed' => 'Closed'
-                            ];
-                            $label = $statusLabels[$quiz['display_status']] ?? 'Quiz';
-                            ?>
-                            <article class="dashboard-card">
-                                <div class="card-icon bg-purple"><i class="fas fa-list-check"></i></div>
-                                <p class="card-label"><?php echo e($quiz['course_name']); ?> · <?php echo e($quiz['batch_name']); ?></p>
-                                <h3><?php echo e($quiz['title']); ?></h3>
-                                <p><?php echo e($quiz['description'] ?: 'No description provided.'); ?></p>
-                                <p><strong>Teacher:</strong> <?php echo e($quiz['teacher_name'] ?: 'Not assigned'); ?></p>
-                                <p><strong>Questions:</strong> <?php echo (int) $quiz['question_count']; ?></p>
-                                <p><strong>Marks:</strong> <?php echo e($quiz['total_marks']); ?> · <strong>Pass:</strong> <?php echo e($quiz['passing_marks']); ?></p>
-                                <p><strong>Duration:</strong> <?php echo (int) $quiz['duration_minutes']; ?> minutes</p>
-                                <p><strong>Attempts:</strong> <?php echo (int) $quiz['attempts_used']; ?> / <?php echo (int) $quiz['attempt_limit']; ?></p>
-                                <p><strong>Opens:</strong> <?php echo e(formatDateTimeValue($quiz['open_date'])); ?></p>
-                                <p><strong>Closes:</strong> <?php echo e(formatDateTimeValue($quiz['close_date'])); ?></p>
-                                <p><strong>Status:</strong> <?php echo e($label); ?></p>
-
-                                <?php if ($quiz['best_score'] !== null): ?>
-                                    <p><strong>Best Score:</strong> <?php echo e($quiz['best_score']); ?> / <?php echo e($quiz['total_marks']); ?></p>
-                                <?php endif; ?>
-
-                                <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap;">
-                                    <?php if ($quiz['display_status'] === 'in_progress'): ?>
-                                        <a class="primary-btn" href="quiz_attempt.php?id=<?php echo (int) $quiz['quiz_id']; ?>">
-                                            <i class="fas fa-play"></i>Resume Quiz
-                                        </a>
-                                    <?php elseif ($quiz['display_status'] === 'available'): ?>
-                                        <a class="primary-btn" href="quiz_attempt.php?id=<?php echo (int) $quiz['quiz_id']; ?>">
-                                            <i class="fas fa-play"></i><?php echo (int) $quiz['completed_attempts'] > 0 ? 'Attempt Again' : 'Open Quiz'; ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <a class="secondary-btn" href="quiz_attempt.php?id=<?php echo (int) $quiz['quiz_id']; ?>">
-                                            <i class="fas fa-eye"></i>View Details
-                                        </a>
-                                    <?php endif; ?>
-                                </div>
-                            </article>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
-            </section>
+    <?php if (!$quizzes): ?>
+        <div class="empty-state">
+            <i class="fa-solid fa-square-check"></i>
+            <h3>No quizzes found</h3>
+            <p>No quizzes match the current filters.</p>
+        </div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Quiz</th><th>Window</th><th>Questions</th><th>Attempts</th><th>Best score</th><th>Status</th><th class="actions">Action</th></tr></thead>
+                <tbody>
+                <?php foreach ($quizzes as $quiz): ?>
+                    <?php $status = $quiz['display_status']; $href = url('student/quiz_attempt.php', ['id' => (int) $quiz['quiz_id']]); ?>
+                    <tr>
+                        <td>
+                            <span class="cell-main"><?= e($quiz['title']) ?></span>
+                            <span class="cell-sub"><?= e($quiz['course_name']) ?> · <?= e($quiz['batch_name']) ?> · <?= (int) $quiz['duration_minutes'] ?> min</span>
+                        </td>
+                        <td class="text-sm">
+                            <?= $quiz['open_date'] ? e(format_datetime($quiz['open_date'])) : 'Open now' ?>
+                            <span class="cell-sub">until <?= $quiz['close_date'] ? e(format_datetime($quiz['close_date'])) : 'no close date' ?></span>
+                        </td>
+                        <td><?= (int) $quiz['question_count'] ?></td>
+                        <td><?= (int) $quiz['attempts_used'] ?> / <?= (int) $quiz['attempt_limit'] ?></td>
+                        <td class="nowrap"><?= $quiz['best_score'] !== null ? e(amount($quiz['best_score'])) . ' / ' . e(amount($quiz['total_marks'])) : '-' ?></td>
+                        <td><?= status_badge($statusTones[$status], $statusLabels[$status]) ?></td>
+                        <td class="actions">
+                            <?php if ($status === 'in_progress'): ?>
+                                <a class="btn btn-primary btn-sm" href="<?= e($href) ?>"><i class="fa-solid fa-play"></i> Resume</a>
+                            <?php elseif ($status === 'available'): ?>
+                                <a class="btn btn-primary btn-sm" href="<?= e($href) ?>"><i class="fa-solid fa-play"></i> <?= (int) $quiz['completed_attempts'] > 0 ? 'Try again' : 'Open' ?></a>
+                            <?php else: ?>
+                                <a class="btn btn-ghost btn-sm" href="<?= e($href) ?>"><i class="fa-solid fa-eye"></i> Details</a>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>

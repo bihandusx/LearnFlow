@@ -1,954 +1,358 @@
 <?php
+/**
+ * Exam attempt (student).
+ *   GET  ?id={exam_id}  exam info, active attempt (timed) and attempt history
+ *   POST start_exam     start an attempt inside the examination window
+ *   POST submit_exam    submit answers; MCQ / true-false are auto-graded,
+ *                       written answers wait for the teacher.
+ * An attempt never runs past the official exam end time; an expired attempt
+ * is closed as 'abandoned' (Time Expired).
+ */
 require __DIR__ . '/includes/bootstrap.php';
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-$error = '';
-$success = $_SESSION['exam_success'] ?? '';
-unset($_SESSION['exam_success']);
+$studentId = (int) Auth::id();
+$examId = input_int('id');
+$selfUrl = url('student/exam_attempt.php', ['id' => $examId]);
+$graceSeconds = 5;
 
-if (
-    !isset($_SESSION['user_id'], $_SESSION['role']) ||
-    $_SESSION['role'] !== 'Student'
-) {
-    header("Location: ../auth/login.php");
-    exit();
-}
-
-$studentId = (int) $_SESSION['user_id'];
-$examId = isset($_GET['id']) ? (int) $_GET['id'] : 0;
-
-if ($examId <= 0) {
-    header("Location: exams.php");
-    exit();
-}
-
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-
-function formatDateTimeValue(?string $value): string
-{
-    if (!$value) {
-        return 'Not specified';
-    }
-
-    $timestamp = strtotime($value);
-    return $timestamp ? date('d M Y, h:i A', $timestamp) : $value;
-}
-
-function formatExamTime(?string $value): string
-{
-    if (!$value) {
-        return 'Not specified';
-    }
-
-    $timestamp = strtotime($value);
-    return $timestamp ? date('h:i A', $timestamp) : $value;
-}
-
-/* --------------------------------------------------------------------------
-   Load exam and verify that the logged-in Student belongs to its batch.
-   -------------------------------------------------------------------------- */
-$stmt = $conn->prepare("
-    SELECT
-        a.assessment_id AS exam_id,
-        a.batch_id,
-        a.title,
-        a.description,
-        a.open_date,
-        a.close_date,
-        a.total_marks,
-        a.status AS assessment_status,
-        a.teacher_id,
-
-        ex.exam_date,
-        ex.start_time,
-        ex.end_time,
-        ex.venue,
-        ex.duration_minutes,
-        ex.attempt_limit,
-        ex.passing_marks,
-
-        b.batch_name,
-        c.course_id,
-        c.course_name,
-        e.enrollment_status,
-        ua.fullname AS teacher_name,
-
-        COUNT(DISTINCT eq.question_id) AS question_count
-
-    FROM assessments a
-
-    INNER JOIN exams ex
-        ON ex.exam_id = a.assessment_id
-
-    INNER JOIN batches b
-        ON b.batch_id = a.batch_id
-
-    INNER JOIN courses c
-        ON c.course_id = b.course_id
-
-    INNER JOIN enrollments e
-        ON e.batch_id = a.batch_id
-        AND e.student_id = ?
-        AND e.enrollment_status IN ('Active', 'Completed')
-
-    LEFT JOIN user_accounts ua
-        ON ua.user_id = a.teacher_id
-
-    LEFT JOIN exam_questions eq
-        ON eq.exam_id = a.assessment_id
-
-    WHERE
-        a.assessment_id = ?
-        AND a.assessment_type = 'exam'
-        AND a.status IN ('published', 'closed')
-
-    GROUP BY
-        a.assessment_id,
-        a.batch_id,
-        a.title,
-        a.description,
-        a.open_date,
-        a.close_date,
-        a.total_marks,
-        a.status,
-        a.teacher_id,
-        ex.exam_date,
-        ex.start_time,
-        ex.end_time,
-        ex.venue,
-        ex.duration_minutes,
-        ex.attempt_limit,
-        ex.passing_marks,
-        b.batch_name,
-        c.course_id,
-        c.course_name,
-        e.enrollment_status,
-        ua.fullname
-
-    LIMIT 1
-");
-$stmt->bind_param("ii", $studentId, $examId);
-$stmt->execute();
-$exam = $stmt->get_result()->fetch_assoc();
-$stmt->close();
+$exam = Db::one($conn, "
+    SELECT a.assessment_id AS exam_id, a.title, a.description, a.open_date, a.close_date, a.total_marks,
+           a.status AS assessment_status, ex.exam_date, ex.start_time, ex.end_time, ex.venue,
+           ex.duration_minutes, ex.attempt_limit, ex.passing_marks,
+           b.batch_name, c.course_name, e.enrollment_status, ua.fullname AS teacher_name,
+           (SELECT COUNT(*) FROM exam_questions eq WHERE eq.exam_id = a.assessment_id) AS question_count
+      FROM assessments a
+      JOIN exams ex ON ex.exam_id = a.assessment_id
+      JOIN batches b ON b.batch_id = a.batch_id
+      JOIN courses c ON c.course_id = b.course_id
+      JOIN enrollments e ON e.batch_id = a.batch_id AND e.student_id = ? AND e.enrollment_status IN ('Active','Completed')
+      LEFT JOIN user_accounts ua ON ua.user_id = a.teacher_id
+     WHERE a.assessment_id = ? AND a.assessment_type = 'exam' AND a.status IN ('published','closed')
+     LIMIT 1", [$studentId, $examId]);
 
 if (!$exam) {
-    header("Location: exams.php");
-    exit();
+    Flash::error('That exam is not available.');
+    redirect('student/exams.php');
 }
 
-/* --------------------------------------------------------------------------
-   Effective examination window.
-   -------------------------------------------------------------------------- */
-$scheduledStart = strtotime($exam['exam_date'] . ' ' . $exam['start_time']);
-$scheduledEnd = strtotime($exam['exam_date'] . ' ' . $exam['end_time']);
-
-$effectiveStart = $scheduledStart;
-$effectiveEnd = $scheduledEnd;
-
-if ($exam['open_date']) {
-    $assessmentOpen = strtotime($exam['open_date']);
-    if ($assessmentOpen && $assessmentOpen > $effectiveStart) {
-        $effectiveStart = $assessmentOpen;
-    }
+// Effective window: the scheduled exam time, narrowed by the assessment open/close dates.
+$windowStart = strtotime($exam['exam_date'] . ' ' . $exam['start_time']);
+$windowEnd = strtotime($exam['exam_date'] . ' ' . $exam['end_time']);
+if ($exam['open_date'] && ($open = strtotime($exam['open_date'])) > $windowStart) {
+    $windowStart = $open;
 }
-
-if ($exam['close_date']) {
-    $assessmentClose = strtotime($exam['close_date']);
-    if ($assessmentClose && $assessmentClose < $effectiveEnd) {
-        $effectiveEnd = $assessmentClose;
-    }
+if ($exam['close_date'] && ($close = strtotime($exam['close_date'])) < $windowEnd) {
+    $windowEnd = $close;
 }
 
 $now = time();
-$beforeExam = $now < $effectiveStart;
-$afterExam = $now > $effectiveEnd;
+$beforeExam = $now < $windowStart;
+$afterExam = $now > $windowEnd;
 $isPublished = $exam['assessment_status'] === 'published';
 $isEnrollmentActive = $exam['enrollment_status'] === 'Active';
-$isSubmitRequest = $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_exam']);
 
-/*
-|--------------------------------------------------------------------------
-| SERVER-SIDE SUBMISSION GRACE PERIOD
-|--------------------------------------------------------------------------
-| Allows a few seconds for the browser's automatic timer submission to reach
-| the server, while still preventing submissions long after the exam expires.
-*/
-$submissionGraceSeconds = 5;
+$expiryOf = static function (array $attempt) use ($exam, $windowEnd): int {
+    $minutes = (int) $exam['duration_minutes'];
+    return $minutes > 0 ? min($windowEnd, strtotime($attempt['started_at']) + $minutes * 60) : $windowEnd;
+};
+$expire = static function (int $attemptId) use ($conn, $studentId, $examId): void {
+    Db::exec($conn, "UPDATE assessment_attempts SET attempt_status = 'abandoned', submitted_at = NOW(), grade = 'Time Expired'
+                      WHERE attempt_id = ? AND student_id = ? AND assessment_id = ? AND attempt_status = 'in_progress'",
+        [$attemptId, $studentId, $examId]);
+};
 
-/* --------------------------------------------------------------------------
-   Find in-progress attempt.
-   -------------------------------------------------------------------------- */
-$stmt = $conn->prepare("
-    SELECT
-        attempt_id,
-        attempt_number,
-        started_at
-    FROM assessment_attempts
-    WHERE
-        assessment_id = ?
-        AND student_id = ?
-        AND attempt_status = 'in_progress'
-    ORDER BY attempt_number DESC
-    LIMIT 1
-");
-$stmt->bind_param("ii", $examId, $studentId);
-$stmt->execute();
-$activeAttempt = $stmt->get_result()->fetch_assoc();
-$stmt->close();
+$activeAttempt = Db::one($conn, "
+    SELECT attempt_id, attempt_number, started_at FROM assessment_attempts
+     WHERE assessment_id = ? AND student_id = ? AND attempt_status = 'in_progress'
+     ORDER BY attempt_number DESC LIMIT 1", [$examId, $studentId]);
 
-/* --------------------------------------------------------------------------
-   Calculate an attempt deadline. The Student can never continue beyond the
-   official exam end time. duration_minutes can make the attempt shorter.
-   -------------------------------------------------------------------------- */
-function calculateAttemptExpiry(array $exam, array $attempt, int $effectiveEnd): int
-{
-    $startedAt = strtotime($attempt['started_at']);
-    $durationMinutes = (int) ($exam['duration_minutes'] ?? 0);
-
-    if ($durationMinutes > 0) {
-        return min($effectiveEnd, $startedAt + ($durationMinutes * 60));
-    }
-
-    return $effectiveEnd;
+if ($activeAttempt && !isset($_POST['submit_exam']) && $now > $expiryOf($activeAttempt) + $graceSeconds) {
+    $expire((int) $activeAttempt['attempt_id']);
+    $activeAttempt = null;
+    Flash::warning('Your previous exam attempt reached its time limit and was closed.');
 }
 
-if ($activeAttempt) {
-    $expiresAt = calculateAttemptExpiry($exam, $activeAttempt, $effectiveEnd);
-
-    if (
-        !$isSubmitRequest &&
-        $now > ($expiresAt + $submissionGraceSeconds)
-    ) {
-        $expiredAttemptId = (int) $activeAttempt['attempt_id'];
-
-        $stmt = $conn->prepare("
-            UPDATE assessment_attempts
-            SET
-                attempt_status = 'abandoned',
-                submitted_at = NOW(),
-                grade = 'Time Expired'
-            WHERE
-                attempt_id = ?
-                AND student_id = ?
-                AND assessment_id = ?
-                AND attempt_status = 'in_progress'
-        ");
-        $stmt->bind_param("iii", $expiredAttemptId, $studentId, $examId);
-        $stmt->execute();
-        $stmt->close();
-
-        $activeAttempt = null;
-        $error = 'Your previous exam attempt reached its time limit and was closed.';
-    }
-}
-
-/* --------------------------------------------------------------------------
-   Attempt history.
-   -------------------------------------------------------------------------- */
-$stmt = $conn->prepare("
-    SELECT
-        attempt_id,
-        attempt_number,
-        started_at,
-        submitted_at,
-        score,
-        grade,
-        attempt_status
-    FROM assessment_attempts
-    WHERE
-        assessment_id = ?
-        AND student_id = ?
-    ORDER BY attempt_number DESC
-");
-$stmt->bind_param("ii", $examId, $studentId);
-$stmt->execute();
-$attemptHistory = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
-
-$attemptsUsed = count($attemptHistory);
+$attemptsUsed = (int) Db::value($conn, 'SELECT COUNT(*) FROM assessment_attempts WHERE assessment_id = ? AND student_id = ?', [$examId, $studentId]);
 $remainingAttempts = max(0, (int) $exam['attempt_limit'] - $attemptsUsed);
 
-$isOpenForNewAttempt =
-    $isPublished &&
-    $isEnrollmentActive &&
-    !$beforeExam &&
-    !$afterExam &&
-    $remainingAttempts > 0;
-
-/* --------------------------------------------------------------------------
-   Start exam.
-   -------------------------------------------------------------------------- */
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['start_exam'])) {
-    $csrfToken = $_POST['csrf_token'] ?? '';
-
-    if (!hash_equals($_SESSION['csrf_token'], $csrfToken)) {
-        $error = 'Invalid request. Please refresh the page and try again.';
-    } elseif ($activeAttempt) {
-        header("Location: exam_attempt.php?id=" . $examId);
-        exit();
-    } elseif (!$isPublished) {
-        $error = 'This exam is not currently published.';
+if (is_post() && isset($_POST['start_exam'])) {
+    if ($activeAttempt) {
+        redirect($selfUrl);
+    }
+    if (!$isPublished) {
+        Flash::error('This exam is not currently published.');
     } elseif (!$isEnrollmentActive) {
-        $error = 'Only actively enrolled students can start this exam.';
+        Flash::error('Only actively enrolled students can start this exam.');
     } elseif ($beforeExam) {
-        $error = 'This exam has not started yet.';
+        Flash::error('This exam has not started yet.');
     } elseif ($afterExam) {
-        $error = 'The examination window has already closed.';
+        Flash::error('The examination window has already closed.');
     } elseif ($remainingAttempts <= 0) {
-        $error = 'You have used all allowed attempts for this exam.';
+        Flash::error('You have used all allowed attempts for this exam.');
     } elseif ((int) $exam['question_count'] <= 0) {
-        $error = 'This exam does not contain any questions yet.';
+        Flash::error('This exam does not contain any questions yet.');
     } else {
         try {
-            $conn->begin_transaction();
-
-            $stmt = $conn->prepare("
-                SELECT COALESCE(MAX(attempt_number), 0) + 1 AS next_attempt
-                FROM assessment_attempts
-                WHERE assessment_id = ? AND student_id = ?
-                FOR UPDATE
-            ");
-            $stmt->bind_param("ii", $examId, $studentId);
-            $stmt->execute();
-            $nextAttempt = (int) $stmt->get_result()->fetch_assoc()['next_attempt'];
-            $stmt->close();
-
-            if ($nextAttempt > (int) $exam['attempt_limit']) {
-                throw new RuntimeException('You have used all allowed attempts for this exam.');
-            }
-
-            $stmt = $conn->prepare("
-                INSERT INTO assessment_attempts
-                    (assessment_id, student_id, attempt_number, attempt_status)
-                VALUES
-                    (?, ?, ?, 'in_progress')
-            ");
-            $stmt->bind_param("iii", $examId, $studentId, $nextAttempt);
-            $stmt->execute();
-            $stmt->close();
-
-            $conn->commit();
-            header("Location: exam_attempt.php?id=" . $examId);
-            exit();
-
+            Db::transaction($conn, function () use ($conn, $examId, $studentId, $exam) {
+                $next = (int) Db::value($conn, 'SELECT COALESCE(MAX(attempt_number), 0) + 1 FROM assessment_attempts WHERE assessment_id = ? AND student_id = ? FOR UPDATE', [$examId, $studentId]);
+                if ($next > (int) $exam['attempt_limit']) {
+                    throw new RuntimeException('You have used all allowed attempts for this exam.');
+                }
+                Db::insert($conn, "INSERT INTO assessment_attempts (assessment_id, student_id, attempt_number, attempt_status) VALUES (?, ?, ?, 'in_progress')", [$examId, $studentId, $next]);
+            });
+        } catch (RuntimeException $e) {
+            Flash::error($e->getMessage());
         } catch (Throwable $e) {
-            $conn->rollback();
-            $error = $e instanceof RuntimeException
-                ? $e->getMessage()
-                : 'The exam attempt could not be started.';
+            Flash::error(Db::friendlyError($e, 'The exam attempt could not be started.'));
         }
     }
+    redirect($selfUrl);
 }
 
-/* --------------------------------------------------------------------------
-   Reload active attempt after start.
-   -------------------------------------------------------------------------- */
-if (!$activeAttempt) {
-    $stmt = $conn->prepare("
-        SELECT
-            attempt_id,
-            attempt_number,
-            started_at
-        FROM assessment_attempts
-        WHERE
-            assessment_id = ?
-            AND student_id = ?
-            AND attempt_status = 'in_progress'
-        ORDER BY attempt_number DESC
-        LIMIT 1
-    ");
-    $stmt->bind_param("ii", $examId, $studentId);
-    $stmt->execute();
-    $activeAttempt = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
+if (is_post() && isset($_POST['submit_exam'])) {
+    if (!$activeAttempt) {
+        Flash::error('There is no active exam attempt to submit.');
+    } elseif (!$isPublished) {
+        Flash::error('This exam is no longer open for submission.');
+    } elseif (!$isEnrollmentActive) {
+        Flash::error('Your enrolment is no longer active.');
+    } elseif (time() > $expiryOf($activeAttempt) + $graceSeconds) {
+        $expire((int) $activeAttempt['attempt_id']);
+        Flash::error('The examination time limit has expired. This attempt can no longer be submitted.');
+    } else {
+        $attemptId = (int) $activeAttempt['attempt_id'];
+        try {
+            $manual = Db::transaction($conn, function () use ($conn, $examId, $studentId, $attemptId, $exam) {
+                $questions = Db::all($conn, 'SELECT q.question_id, q.question_type, eq.marks FROM exam_questions eq JOIN questions q ON q.question_id = eq.question_id WHERE eq.exam_id = ? ORDER BY eq.question_order', [$examId]);
+                $score = 0.0;
+                $manual = false;
+                $upsert = "INSERT INTO attempt_answers (attempt_id, question_id, selected_option_id, answer_text, awarded_marks)
+                           VALUES (?, ?, ?, ?, ?)
+                           ON DUPLICATE KEY UPDATE selected_option_id = VALUES(selected_option_id), answer_text = VALUES(answer_text),
+                                                   awarded_marks = VALUES(awarded_marks), feedback = NULL";
+
+                foreach ($questions as $question) {
+                    $qid = (int) $question['question_id'];
+                    $raw = $_POST['q_' . $qid] ?? '';
+                    if (in_array($question['question_type'], ['mcq', 'true_false'], true)) {
+                        $optionId = null;
+                        $awarded = 0.0;
+                        if ((int) $raw > 0) {
+                            $option = Db::one($conn, 'SELECT option_id, is_correct FROM question_options WHERE option_id = ? AND question_id = ?', [(int) $raw, $qid]);
+                            if ($option) {
+                                $optionId = (int) $option['option_id'];
+                                $awarded = (int) $option['is_correct'] === 1 ? (float) $question['marks'] : 0.0;
+                            }
+                        }
+                        $score += $awarded;
+                        Db::exec($conn, $upsert, [$attemptId, $qid, $optionId, null, $awarded]);
+                    } else {
+                        $manual = true;
+                        $text = is_string($raw) ? trim($raw) : '';
+                        Db::exec($conn, $upsert, [$attemptId, $qid, null, $text !== '' ? $text : null, null]);
+                    }
+                }
+
+                $grade = $manual ? 'Pending' : ($score >= (float) $exam['passing_marks'] ? 'Pass' : 'Fail');
+                $updated = Db::exec($conn, "UPDATE assessment_attempts SET submitted_at = NOW(), score = ?, grade = ?, attempt_status = ?
+                                             WHERE attempt_id = ? AND student_id = ? AND assessment_id = ? AND attempt_status = 'in_progress'",
+                    [$score, $grade, $manual ? 'submitted' : 'graded', $attemptId, $studentId, $examId]);
+                if ($updated !== 1) {
+                    throw new RuntimeException('This exam attempt is no longer active.');
+                }
+                return $manual;
+            });
+            Flash::success($manual ? 'Exam submitted. Written answers are awaiting teacher grading.' : 'Exam submitted and graded.');
+        } catch (RuntimeException $e) {
+            Flash::error($e->getMessage());
+        } catch (Throwable $e) {
+            Flash::error(Db::friendlyError($e, 'The exam could not be submitted. Please try again.'));
+        }
+    }
+    redirect($selfUrl);
 }
 
 $questions = [];
 $existingAnswers = [];
 $secondsLeft = 0;
-
 if ($activeAttempt) {
     $attemptId = (int) $activeAttempt['attempt_id'];
-
-    $stmt = $conn->prepare("
-        SELECT
-            q.question_id,
-            q.question_text,
-            q.question_type,
-            eq.question_order,
-            eq.marks
-        FROM exam_questions eq
-        INNER JOIN questions q
-            ON q.question_id = eq.question_id
-        WHERE eq.exam_id = ?
-        ORDER BY eq.question_order, q.question_id
-    ");
-    $stmt->bind_param("i", $examId);
-    $stmt->execute();
-    $questions = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-    $stmt->close();
-
+    $questions = Db::all($conn, 'SELECT q.question_id, q.question_text, q.question_type, eq.question_order, eq.marks
+                                   FROM exam_questions eq JOIN questions q ON q.question_id = eq.question_id
+                                  WHERE eq.exam_id = ? ORDER BY eq.question_order, q.question_id', [$examId]);
     foreach ($questions as &$question) {
-        $question['options'] = [];
-
-        if (in_array($question['question_type'], ['mcq', 'true_false'], true)) {
-            $stmt = $conn->prepare("
-                SELECT
-                    option_id,
-                    option_text
-                FROM question_options
-                WHERE question_id = ?
-                ORDER BY option_id
-            ");
-            $questionId = (int) $question['question_id'];
-            $stmt->bind_param("i", $questionId);
-            $stmt->execute();
-            $question['options'] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-        }
+        $question['options'] = in_array($question['question_type'], ['mcq', 'true_false'], true)
+            ? Db::all($conn, 'SELECT option_id, option_text FROM question_options WHERE question_id = ? ORDER BY option_id', [(int) $question['question_id']])
+            : [];
     }
     unset($question);
-
-    $stmt = $conn->prepare("
-        SELECT
-            question_id,
-            selected_option_id,
-            answer_text
-        FROM attempt_answers
-        WHERE attempt_id = ?
-    ");
-    $stmt->bind_param("i", $attemptId);
-    $stmt->execute();
-    $answerRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-    $stmt->close();
-
-    foreach ($answerRows as $answer) {
+    foreach (Db::all($conn, 'SELECT question_id, selected_option_id, answer_text FROM attempt_answers WHERE attempt_id = ?', [$attemptId]) as $answer) {
         $existingAnswers[(int) $answer['question_id']] = $answer;
     }
-
-    $expiresAt = calculateAttemptExpiry($exam, $activeAttempt, $effectiveEnd);
-    $secondsLeft = max(0, $expiresAt - time());
+    $secondsLeft = max(0, $expiryOf($activeAttempt) - time());
 }
 
-/* --------------------------------------------------------------------------
-   Submit exam.
-   MCQ / true-false => auto-graded.
-   short-answer / essay => saved for Teacher grading.
-   -------------------------------------------------------------------------- */
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_exam'])) {
-    $csrfToken = $_POST['csrf_token'] ?? '';
-
-    if (!hash_equals($_SESSION['csrf_token'], $csrfToken)) {
-        $error = 'Invalid request. Please refresh the page and try again.';
-    } elseif (!$activeAttempt) {
-        $error = 'There is no active exam attempt to submit.';
-    } elseif (!$isPublished) {
-        $error = 'This exam is no longer open for submission.';
-    } elseif (!$isEnrollmentActive) {
-        $error = 'Your enrollment is no longer active.';
-    } else {
-        $attemptExpiry = calculateAttemptExpiry(
-            $exam,
-            $activeAttempt,
-            $effectiveEnd
-        );
-
-        if (time() > ($attemptExpiry + $submissionGraceSeconds)) {
-            $expiredAttemptId = (int) $activeAttempt['attempt_id'];
-
-            $stmt = $conn->prepare("
-                UPDATE assessment_attempts
-                SET
-                    attempt_status = 'abandoned',
-                    submitted_at = NOW(),
-                    grade = 'Time Expired'
-                WHERE
-                    attempt_id = ?
-                    AND student_id = ?
-                    AND assessment_id = ?
-                    AND attempt_status = 'in_progress'
-            ");
-            $stmt->bind_param(
-                "iii",
-                $expiredAttemptId,
-                $studentId,
-                $examId
-            );
-            $stmt->execute();
-            $stmt->close();
-
-            $activeAttempt = null;
-            $error = 'The examination time limit has expired. This attempt can no longer be submitted.';
-        } else {
-            try {
-                $attemptId = (int) $activeAttempt['attempt_id'];
-                $conn->begin_transaction();
-
-            $stmt = $conn->prepare("
-                SELECT
-                    q.question_id,
-                    q.question_type,
-                    eq.marks
-                FROM exam_questions eq
-                INNER JOIN questions q
-                    ON q.question_id = eq.question_id
-                WHERE eq.exam_id = ?
-                ORDER BY eq.question_order
-            ");
-            $stmt->bind_param("i", $examId);
-            $stmt->execute();
-            $submissionQuestions = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-
-            $automaticScore = 0.0;
-            $manualGradingRequired = false;
-
-            foreach ($submissionQuestions as $question) {
-                $questionId = (int) $question['question_id'];
-                $marks = (float) $question['marks'];
-                $fieldName = 'q_' . $questionId;
-
-                if (in_array($question['question_type'], ['mcq', 'true_false'], true)) {
-                    $selectedOptionId = isset($_POST[$fieldName]) && $_POST[$fieldName] !== ''
-                        ? (int) $_POST[$fieldName]
-                        : 0;
-
-                    $validOptionId = null;
-                    $awardedMarks = 0.0;
-
-                    if ($selectedOptionId > 0) {
-                        $stmt = $conn->prepare("
-                            SELECT
-                                option_id,
-                                is_correct
-                            FROM question_options
-                            WHERE
-                                option_id = ?
-                                AND question_id = ?
-                            LIMIT 1
-                        ");
-                        $stmt->bind_param("ii", $selectedOptionId, $questionId);
-                        $stmt->execute();
-                        $option = $stmt->get_result()->fetch_assoc();
-                        $stmt->close();
-
-                        if ($option) {
-                            $validOptionId = (int) $option['option_id'];
-                            if ((int) $option['is_correct'] === 1) {
-                                $awardedMarks = $marks;
-                                $automaticScore += $marks;
-                            }
-                        }
-                    }
-
-                    $stmt = $conn->prepare("
-                        INSERT INTO attempt_answers
-                            (attempt_id, question_id, selected_option_id, answer_text, awarded_marks)
-                        VALUES
-                            (?, ?, ?, NULL, ?)
-                        ON DUPLICATE KEY UPDATE
-                            selected_option_id = VALUES(selected_option_id),
-                            answer_text = NULL,
-                            awarded_marks = VALUES(awarded_marks),
-                            feedback = NULL
-                    ");
-                    $stmt->bind_param("iiid", $attemptId, $questionId, $validOptionId, $awardedMarks);
-                    $stmt->execute();
-                    $stmt->close();
-
-                } else {
-                    $manualGradingRequired = true;
-                    $answerText = trim((string) ($_POST[$fieldName] ?? ''));
-                    $answerValue = $answerText !== '' ? $answerText : null;
-
-                    $stmt = $conn->prepare("
-                        INSERT INTO attempt_answers
-                            (attempt_id, question_id, selected_option_id, answer_text, awarded_marks)
-                        VALUES
-                            (?, ?, NULL, ?, NULL)
-                        ON DUPLICATE KEY UPDATE
-                            selected_option_id = NULL,
-                            answer_text = VALUES(answer_text),
-                            awarded_marks = NULL,
-                            feedback = NULL
-                    ");
-                    $stmt->bind_param("iis", $attemptId, $questionId, $answerValue);
-                    $stmt->execute();
-                    $stmt->close();
-                }
-            }
-
-            if ($manualGradingRequired) {
-                $grade = 'Pending';
-                $attemptStatus = 'submitted';
-            } else {
-                $grade = $automaticScore >= (float) $exam['passing_marks'] ? 'Pass' : 'Fail';
-                $attemptStatus = 'graded';
-            }
-
-            $stmt = $conn->prepare("
-                UPDATE assessment_attempts
-                SET
-                    submitted_at = NOW(),
-                    score = ?,
-                    grade = ?,
-                    attempt_status = ?
-                WHERE
-                    attempt_id = ?
-                    AND student_id = ?
-                    AND assessment_id = ?
-                    AND attempt_status = 'in_progress'
-            ");
-            $stmt->bind_param(
-                "dssiii",
-                $automaticScore,
-                $grade,
-                $attemptStatus,
-                $attemptId,
-                $studentId,
-                $examId
-            );
-            $stmt->execute();
-
-            if ($stmt->affected_rows !== 1) {
-                $stmt->close();
-                throw new RuntimeException('This exam attempt is no longer active.');
-            }
-            $stmt->close();
-
-            $conn->commit();
-
-            $_SESSION['exam_success'] = $manualGradingRequired
-                ? 'Exam submitted successfully. Written answers are awaiting teacher grading.'
-                : 'Exam submitted and graded successfully.';
-
-            header("Location: exam_attempt.php?id=" . $examId);
-            exit();
-
-            } catch (Throwable $e) {
-                $conn->rollback();
-                $error = $e instanceof RuntimeException
-                    ? $e->getMessage()
-                    : 'The exam could not be submitted. Please try again.';
-            }
-        }
-    }
-}
-
-/* --------------------------------------------------------------------------
-   Refresh history after a completed submission.
-   -------------------------------------------------------------------------- */
-$stmt = $conn->prepare("
-    SELECT
-        attempt_id,
-        attempt_number,
-        started_at,
-        submitted_at,
-        score,
-        grade,
-        attempt_status
-    FROM assessment_attempts
-    WHERE
-        assessment_id = ?
-        AND student_id = ?
-    ORDER BY attempt_number DESC
-");
-$stmt->bind_param("ii", $examId, $studentId);
-$stmt->execute();
-$attemptHistory = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
-
+$attemptHistory = Db::all($conn, 'SELECT attempt_id, attempt_number, started_at, submitted_at, score, grade, attempt_status
+                                    FROM assessment_attempts WHERE assessment_id = ? AND student_id = ? ORDER BY attempt_number DESC', [$examId, $studentId]);
 $attemptsUsed = count($attemptHistory);
 $remainingAttempts = max(0, (int) $exam['attempt_limit'] - $attemptsUsed);
+$canStart = $isPublished && $isEnrollmentActive && !$beforeExam && !$afterExam && $remainingAttempts > 0 && (int) $exam['question_count'] > 0;
 
-$latestAttempt = $attemptHistory[0] ?? null;
-$pageTitle = 'Exam Attempt';
-$activeNav = 'exam_attempt.php';
+$pageTitle = $exam['title'];
+$pageSubtitle = $exam['course_name'] . ' · ' . $exam['batch_name'];
 require '../includes/layout_top.php';
 ?>
+<div class="page-actions">
+    <a href="<?= e(url('student/exams.php')) ?>" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i> All exams</a>
+</div>
 
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-icon"><i class="fa-solid fa-list-ol"></i></span>
+        <div class="stat-body"><div class="stat-label">Questions</div><div class="stat-value"><?= (int) $exam['question_count'] ?></div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-info"><i class="fa-solid fa-stopwatch"></i></span>
+        <div class="stat-body"><div class="stat-label">Duration</div><div class="stat-value"><?= (int) $exam['duration_minutes'] ?> min</div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-warning"><i class="fa-solid fa-rotate"></i></span>
+        <div class="stat-body"><div class="stat-label">Attempts left</div><div class="stat-value"><?= $remainingAttempts ?></div><div class="stat-meta"><?= $attemptsUsed ?> of <?= (int) $exam['attempt_limit'] ?> used</div></div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon tone-success"><i class="fa-solid fa-flag-checkered"></i></span>
+        <div class="stat-body"><div class="stat-label">Pass mark</div><div class="stat-value"><?= e(amount($exam['passing_marks'])) ?></div><div class="stat-meta">of <?= e(amount($exam['total_marks'])) ?></div></div>
+    </div>
+</div>
 
-            <?php if ($success !== ''): ?>
-                <div style="margin-bottom:20px;padding:14px 16px;border-radius:12px;background:#ecfdf5;color:#166534;border:1px solid #bbf7d0;">
-                    <i class="fas fa-circle-check"></i> <?php echo e($success); ?>
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-circle-info"></i> About this exam</h2>
+        <?= status_badge($exam['assessment_status']) ?>
+    </div>
+    <div class="card-body">
+        <p><?= nl2br(e($exam['description'] ?: 'No additional description has been provided.')) ?></p>
+        <dl class="kv-list mt-2">
+            <dt>Teacher</dt><dd><?= e($exam['teacher_name'] ?: 'Not assigned') ?></dd>
+            <dt>Date</dt><dd><?= e(format_date($exam['exam_date'])) ?></dd>
+            <dt>Scheduled time</dt><dd><?= e(date('h:i A', strtotime($exam['start_time']))) ?> – <?= e(date('h:i A', strtotime($exam['end_time']))) ?></dd>
+            <dt>Venue</dt><dd><?= e($exam['venue'] ?: 'Online') ?></dd>
+        </dl>
+    </div>
+</section>
+
+<?php if ($activeAttempt): ?>
+    <section class="card">
+        <div class="card-header">
+            <h2><i class="fa-solid fa-pen-to-square"></i> Attempt <?= (int) $activeAttempt['attempt_number'] ?></h2>
+            <span class="badge badge-warning timer-badge" id="examTimer" data-seconds-left="<?= (int) $secondsLeft ?>"><i class="fa-solid fa-stopwatch"></i> Time left: --:--</span>
+        </div>
+        <div class="card-body">
+            <p class="text-muted text-sm mb-2">Submit before the timer reaches zero. The examination also closes at the official end time.</p>
+            <form method="post" action="<?= e($selfUrl) ?>" id="examForm">
+                <?= Csrf::field() ?>
+                <input type="hidden" name="submit_exam" value="1">
+                <ol class="question-list">
+                    <?php foreach ($questions as $question): ?>
+                        <?php $qid = (int) $question['question_id']; $saved = $existingAnswers[$qid] ?? null; ?>
+                        <li class="question-item">
+                            <div class="question-head">
+                                <strong><?= nl2br(e($question['question_text'])) ?></strong>
+                                <span class="chip"><?= e(amount($question['marks'])) ?> mark(s)</span>
+                            </div>
+                            <?php if ($question['options']): ?>
+                                <div class="option-list">
+                                    <?php foreach ($question['options'] as $option): ?>
+                                        <label class="option-item">
+                                            <input type="radio" name="q_<?= $qid ?>" value="<?= (int) $option['option_id'] ?>" <?= $saved && (int) $saved['selected_option_id'] === (int) $option['option_id'] ? 'checked' : '' ?>>
+                                            <span><?= e($option['option_text']) ?></span>
+                                        </label>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php else: ?>
+                                <label class="sr-only" for="q_<?= $qid ?>">Your answer</label>
+                                <textarea id="q_<?= $qid ?>" name="q_<?= $qid ?>" class="form-control" rows="<?= $question['question_type'] === 'short_answer' ? 3 : 8 ?>" placeholder="Write your answer here"><?= e($saved['answer_text'] ?? '') ?></textarea>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ol>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" data-confirm="Submit this exam? You cannot change your answers afterwards."><i class="fa-solid fa-paper-plane"></i> Submit exam</button>
                 </div>
-            <?php endif; ?>
-
-            <?php if ($error !== ''): ?>
-                <div style="margin-bottom:20px;padding:14px 16px;border-radius:12px;background:#fef2f2;color:#991b1b;border:1px solid #fecaca;">
-                    <i class="fas fa-circle-exclamation"></i> <?php echo e($error); ?>
-                </div>
-            <?php endif; ?>
-
-            <section class="overview-cards">
-                <article class="summary-card">
-                    <div>
-                        <p class="card-label"><?php echo e($exam['course_name']); ?></p>
-                        <h2><?php echo e($exam['title']); ?></h2>
-                    </div>
-                    <div class="summary-icon"><i class="fas fa-clipboard-list"></i></div>
-                </article>
-
-                <article class="stat-card">
-                    <div><p class="card-label">Questions</p><h3><?php echo (int) $exam['question_count']; ?></h3></div>
-                    <span class="stat-badge">Exam questions</span>
-                </article>
-
-                <article class="stat-card">
-                    <div><p class="card-label">Total Marks</p><h3><?php echo e($exam['total_marks']); ?></h3></div>
-                    <span class="stat-badge">Pass: <?php echo e($exam['passing_marks']); ?></span>
-                </article>
-            </section>
-
-            <section class="exam-section">
-                <div class="exam-section-header">
-                    <div>
-                        <p class="card-label">Exam Information</p>
-                        <h2><?php echo e($exam['title']); ?></h2>
-                        <p><?php echo e($exam['description'] ?: 'No additional description has been provided.'); ?></p>
-                    </div>
-                    <a href="exams.php" class="secondary-btn"><i class="fas fa-arrow-left"></i> Back to Exams</a>
-                </div>
-
-                <div class="course-info-grid">
-                    <div class="course-info-item">
-                        <div class="course-info-icon"><i class="fas fa-layer-group"></i></div>
-                        <div><span>Batch</span><strong><?php echo e($exam['batch_name']); ?></strong></div>
-                    </div>
-                    <div class="course-info-item">
-                        <div class="course-info-icon"><i class="fas fa-chalkboard-teacher"></i></div>
-                        <div><span>Teacher</span><strong><?php echo e($exam['teacher_name'] ?: 'Not assigned'); ?></strong></div>
-                    </div>
-                    <div class="course-info-item">
-                        <div class="course-info-icon"><i class="fas fa-calendar"></i></div>
-                        <div><span>Date</span><strong><?php echo e(date('d M Y', strtotime($exam['exam_date']))); ?></strong></div>
-                    </div>
-                    <div class="course-info-item">
-                        <div class="course-info-icon"><i class="fas fa-clock"></i></div>
-                        <div><span>Scheduled Time</span><strong><?php echo e(formatExamTime($exam['start_time'])); ?> - <?php echo e(formatExamTime($exam['end_time'])); ?></strong></div>
-                    </div>
-                    <div class="course-info-item">
-                        <div class="course-info-icon"><i class="fas fa-location-dot"></i></div>
-                        <div><span>Venue</span><strong><?php echo e($exam['venue'] ?: 'Online / Not specified'); ?></strong></div>
-                    </div>
-                    <div class="course-info-item">
-                        <div class="course-info-icon"><i class="fas fa-repeat"></i></div>
-                        <div><span>Attempts</span><strong><?php echo $attemptsUsed; ?> / <?php echo (int) $exam['attempt_limit']; ?></strong></div>
-                    </div>
-                </div>
-            </section>
-
-            <?php if ($activeAttempt): ?>
-                <section class="exam-section">
-                    <div class="exam-section-header">
-                        <div>
-                            <p class="card-label">Active Attempt</p>
-                            <h2>Attempt <?php echo (int) $activeAttempt['attempt_number']; ?></h2>
-                            <p>Submit before the timer reaches zero. The examination also closes at the official end time.</p>
-                        </div>
-                        <div class="project-pill" id="examTimer" style="font-size:18px;">
-                            Time Left: --:--
-                        </div>
-                    </div>
-
-                    <form method="POST" action="exam_attempt.php?id=<?php echo $examId; ?>" id="examForm">
-                        <input type="hidden" name="csrf_token" value="<?php echo e($_SESSION['csrf_token']); ?>">
-
-                        <?php foreach ($questions as $index => $question): ?>
-                            <?php
-                            $questionId = (int) $question['question_id'];
-                            $fieldName = 'q_' . $questionId;
-                            $saved = $existingAnswers[$questionId] ?? null;
-                            ?>
-
-                            <article class="dashboard-card" style="margin-bottom:20px;">
-                                <p class="card-label">
-                                    Question <?php echo $index + 1; ?> · <?php echo e(ucwords(str_replace('_', ' ', $question['question_type']))); ?> · <?php echo e($question['marks']); ?> mark(s)
-                                </p>
-                                <h3><?php echo nl2br(e($question['question_text'])); ?></h3>
-
-                                <?php if (in_array($question['question_type'], ['mcq', 'true_false'], true)): ?>
-                                    <div style="display:grid;gap:10px;margin-top:16px;">
-                                        <?php foreach ($question['options'] as $option): ?>
-                                            <label style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid #e5e7eb;border-radius:12px;cursor:pointer;">
-                                                <input
-                                                    type="radio"
-                                                    name="<?php echo e($fieldName); ?>"
-                                                    value="<?php echo (int) $option['option_id']; ?>"
-                                                    <?php echo $saved && (int) $saved['selected_option_id'] === (int) $option['option_id'] ? 'checked' : ''; ?>
-                                                >
-                                                <span><?php echo e($option['option_text']); ?></span>
-                                            </label>
-                                        <?php endforeach; ?>
-                                    </div>
-
-                                <?php elseif ($question['question_type'] === 'short_answer'): ?>
-                                    <div class="form-group" style="margin-top:16px;">
-                                        <label for="<?php echo e($fieldName); ?>">Your Answer</label>
-                                        <textarea
-                                            id="<?php echo e($fieldName); ?>"
-                                            name="<?php echo e($fieldName); ?>"
-                                            rows="4"
-                                            placeholder="Enter your answer"
-                                        ><?php echo e($saved['answer_text'] ?? ''); ?></textarea>
-                                    </div>
-
-                                <?php else: ?>
-                                    <div class="form-group" style="margin-top:16px;">
-                                        <label for="<?php echo e($fieldName); ?>">Your Essay Answer</label>
-                                        <textarea
-                                            id="<?php echo e($fieldName); ?>"
-                                            name="<?php echo e($fieldName); ?>"
-                                            rows="8"
-                                            placeholder="Write your answer"
-                                        ><?php echo e($saved['answer_text'] ?? ''); ?></textarea>
-                                    </div>
-                                <?php endif; ?>
-                            </article>
-                        <?php endforeach; ?>
-
-                        <div class="form-actions">
-                            <button
-                                type="submit"
-                                name="submit_exam"
-                                class="primary-btn"
-                                onclick="return confirm('Submit this exam now? You will not be able to edit your answers after submission.');"
-                            >
-                                <i class="fas fa-paper-plane"></i> Submit Exam
-                            </button>
-                        </div>
-                    </form>
-                </section>
-
+            </form>
+        </div>
+    </section>
+<?php else: ?>
+    <section class="card">
+        <div class="card-header"><h2><i class="fa-solid fa-play"></i> Start exam</h2></div>
+        <div class="card-body">
+            <?php if ($canStart): ?>
+                <p>The timer starts as soon as you begin. Your answers are submitted automatically when time runs out.</p>
+                <form method="post" action="<?= e($selfUrl) ?>" class="mt-2" data-confirm="Start this exam now? The timer begins immediately.">
+                    <?= Csrf::field() ?>
+                    <input type="hidden" name="start_exam" value="1">
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-play"></i> Start exam</button>
+                </form>
             <?php else: ?>
-                <section class="exam-section">
-                    <div class="exam-section-header">
-                        <div>
-                            <p class="card-label">Exam Access</p>
-                            <h2>
-                                <?php
-                                if ($beforeExam) {
-                                    echo 'Exam Not Started';
-                                } elseif ($afterExam) {
-                                    echo 'Exam Window Closed';
-                                } elseif ($remainingAttempts <= 0) {
-                                    echo 'No Attempts Remaining';
-                                } else {
-                                    echo 'Ready to Start';
-                                }
-                                ?>
-                            </h2>
-                            <p>
-                                Effective exam window:
-                                <?php echo e(date('d M Y, h:i A', $effectiveStart)); ?>
-                                to
-                                <?php echo e(date('d M Y, h:i A', $effectiveEnd)); ?>.
-                            </p>
-                        </div>
-                    </div>
-
-                    <?php if ($isOpenForNewAttempt && (int) $exam['question_count'] > 0): ?>
-                        <form method="POST" action="exam_attempt.php?id=<?php echo $examId; ?>">
-                            <input type="hidden" name="csrf_token" value="<?php echo e($_SESSION['csrf_token']); ?>">
-                            <button
-                                type="submit"
-                                name="start_exam"
-                                class="primary-btn"
-                                onclick="return confirm('Start the examination now? The timer begins immediately.');"
-                            >
-                                <i class="fas fa-play"></i> Start Exam
-                            </button>
-                        </form>
-                    <?php elseif ($beforeExam): ?>
-                        <p>This exam becomes available at the scheduled start time.</p>
-                    <?php elseif ($afterExam): ?>
-                        <p>The scheduled examination period has ended.</p>
-                    <?php elseif (!$isEnrollmentActive && empty($attemptHistory)): ?>
-                        <p>Your enrollment is not active, so a new examination attempt cannot be started.</p>
-                    <?php elseif ($remainingAttempts <= 0): ?>
-                        <p>You have already used the allowed number of attempts.</p>
-                    <?php elseif ((int) $exam['question_count'] <= 0): ?>
-                        <p>The exam does not contain questions yet.</p>
-                    <?php endif; ?>
-                </section>
-            <?php endif; ?>
-
-            <section class="exam-section">
-                <div class="exam-section-header">
-                    <div>
-                        <p class="card-label">Results</p>
-                        <h2>Attempt History</h2>
-                        <p>Completed online exam attempts are retained as academic records.</p>
-                    </div>
+                <div class="alert alert-info">
+                    <i class="fa-solid fa-circle-info"></i>
+                    <span>
+                        <?php if (!$isEnrollmentActive): ?>Your enrolment is not active, so a new examination attempt cannot be started.
+                        <?php elseif ($beforeExam): ?>This exam becomes available at <?= e(format_datetime(date('Y-m-d H:i:s', $windowStart))) ?>.
+                        <?php elseif ($afterExam || !$isPublished): ?>The scheduled examination period has ended.
+                        <?php elseif ($remainingAttempts <= 0): ?>You have already used the allowed number of attempts.
+                        <?php else: ?>The exam does not contain questions yet.
+                        <?php endif; ?>
+                    </span>
                 </div>
+            <?php endif; ?>
+        </div>
+    </section>
+<?php endif; ?>
 
-                <?php if (empty($attemptHistory)): ?>
-                    <div class="exam-empty-state">
-                        <div class="exam-empty-icon"><i class="fas fa-clock-rotate-left"></i></div>
-                        <h3>No Exam Attempts Yet</h3>
-                        <p>Your attempt history will appear here after you start the exam.</p>
-                    </div>
-                <?php else: ?>
-                    <div class="card-grid">
-                        <?php foreach ($attemptHistory as $attempt): ?>
-                            <article class="dashboard-card">
-                                <div class="card-icon bg-purple"><i class="fas fa-file-circle-check"></i></div>
-                                <p class="card-label">Attempt <?php echo (int) $attempt['attempt_number']; ?></p>
-                                <h3><?php echo e(ucwords(str_replace('_', ' ', $attempt['attempt_status']))); ?></h3>
-                                <p><strong>Started:</strong> <?php echo e(formatDateTimeValue($attempt['started_at'])); ?></p>
-                                <p><strong>Submitted:</strong> <?php echo e(formatDateTimeValue($attempt['submitted_at'])); ?></p>
-                                <p>
-                                    <strong>Score:</strong>
-                                    <?php echo $attempt['score'] !== null ? e($attempt['score']) . ' / ' . e($exam['total_marks']) : 'Pending'; ?>
-                                </p>
-                                <p><strong>Result:</strong> <?php echo e($attempt['grade'] ?: 'Pending'); ?></p>
-                            </article>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
-            </section>
+<section class="card">
+    <div class="card-header"><h2><i class="fa-solid fa-clock-rotate-left"></i> Attempt history</h2></div>
+    <?php if (!$attemptHistory): ?>
+        <div class="empty-state"><i class="fa-solid fa-clock-rotate-left"></i><p>Your attempt history will appear here after you start the exam.</p></div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>#</th><th>Started</th><th>Submitted</th><th>Score</th><th>Result</th><th>Status</th></tr></thead>
+                <tbody>
+                <?php foreach ($attemptHistory as $attempt): ?>
+                    <tr>
+                        <td><?= (int) $attempt['attempt_number'] ?></td>
+                        <td><?= e(format_datetime($attempt['started_at'])) ?></td>
+                        <td><?= e(format_datetime($attempt['submitted_at'])) ?></td>
+                        <td class="nowrap"><?= $attempt['score'] !== null ? e(amount($attempt['score'])) . ' / ' . e(amount($exam['total_marks'])) : 'Pending' ?></td>
+                        <td><?= e($attempt['grade'] ?: 'Pending') ?></td>
+                        <td><?= status_badge($attempt['attempt_status']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
+
 <script>
 (function () {
-    let secondsLeft = <?php echo (int) $secondsLeft; ?>;
-    const timer = document.getElementById('examTimer');
-    const form = document.getElementById('examForm');
-    let submitted = false;
-
-    function renderTimer() {
-        const minutes = Math.floor(secondsLeft / 60);
-        const seconds = secondsLeft % 60;
-        timer.textContent = 'Time Left: ' + String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
+    var timer = document.getElementById('examTimer');
+    var form = document.getElementById('examForm');
+    if (!timer || !form) { return; }
+    var seconds = parseInt(timer.getAttribute('data-seconds-left') || '0', 10);
+    function render() {
+        var m = Math.floor(seconds / 60), s = seconds % 60;
+        timer.innerHTML = '<i class="fa-solid fa-stopwatch"></i> Time left: ' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        if (seconds <= 60) { timer.className = 'badge badge-danger timer-badge'; }
     }
-
-    renderTimer();
-
-    const interval = setInterval(function () {
-        if (secondsLeft <= 0) {
-            clearInterval(interval);
-
-            if (!submitted && form) {
-                submitted = true;
-                const hidden = document.createElement('input');
-                hidden.type = 'hidden';
-                hidden.name = 'submit_exam';
-                hidden.value = '1';
-                form.appendChild(hidden);
-                form.submit();
-            }
-            return;
-        }
-
-        secondsLeft--;
-        renderTimer();
+    render();
+    if (seconds <= 0) { form.submit(); return; }
+    var interval = setInterval(function () {
+        seconds--;
+        render();
+        if (seconds <= 0) { clearInterval(interval); form.submit(); }
     }, 1000);
-
-    form.addEventListener('submit', function () {
-        submitted = true;
-    });
 })();
 </script>
 <?php require '../includes/layout_bottom.php'; ?>

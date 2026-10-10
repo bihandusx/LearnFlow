@@ -1,750 +1,218 @@
 <?php
+/**
+ * Course details (student).
+ *   GET ?id={course_id}&batch_id={batch_id}
+ * Enrolled students see modules, progress, fee status and shortcuts.
+ * A batch that is open for enrolment can be previewed and enrolled in
+ * (the enrol form posts to courses.php, which sends the student to checkout).
+ */
 require __DIR__ . '/includes/bootstrap.php';
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-/*
-|--------------------------------------------------------------------------
-| ACCESS CONTROL
-|--------------------------------------------------------------------------
-*/
-if (
-    !isset($_SESSION['user_id'], $_SESSION['role']) ||
-    $_SESSION['role'] !== 'Student'
-) {
-    header("Location: ../auth/login.php");
-    exit();
+$studentId = (int) Auth::id();
+$courseId = input_int('id');
+$batchId = input_int('batch_id');
+
+$course = Db::one($conn, "
+    SELECT b.batch_id, b.batch_name, b.start_date AS batch_start_date, b.end_date AS batch_end_date, b.status AS batch_status,
+           c.course_id, c.course_code, c.course_name, c.description, c.course_fee, c.duration_weeks, c.status AS course_status,
+           s.subject_name, at.term_name, at.status AS term_status,
+           e.enrollment_id, e.enrollment_date, e.enrollment_status,
+           (SELECT GROUP_CONCAT(DISTINCT ua.fullname ORDER BY ua.fullname SEPARATOR ', ')
+              FROM teacher_courses tc JOIN user_accounts ua ON ua.user_id = tc.teacher_id AND ua.role = 'Teacher'
+             WHERE tc.course_id = c.course_id) AS teacher_names
+      FROM batches b
+      JOIN courses c ON c.course_id = b.course_id
+      JOIN academic_terms at ON at.term_id = b.term_id
+      LEFT JOIN subjects s ON s.subject_id = c.subject_id
+      LEFT JOIN enrollments e ON e.batch_id = b.batch_id AND e.student_id = ? AND e.enrollment_status IN ('Pending','Active','Completed')
+     WHERE c.course_id = ? AND b.batch_id = ?
+     LIMIT 1", [$studentId, $courseId, $batchId]);
+
+$isEnrolled = $course && $course['enrollment_id'] !== null;
+$isOpen = $course && $course['course_status'] === 'active'
+    && in_array($course['batch_status'], ['planned', 'active'], true)
+    && in_array($course['term_status'], ['planned', 'active'], true);
+
+if (!$course || (!$isEnrolled && !$isOpen)) {
+    Flash::error('That course is not available.');
+    redirect('student/courses.php');
 }
 
-$studentId = (int) $_SESSION['user_id'];
-/*
-|--------------------------------------------------------------------------
-| REQUIRED URL PARAMETERS
-| course_details.php?id=COURSE_ID&batch_id=BATCH_ID
-|--------------------------------------------------------------------------
-*/
-$courseId = isset($_GET['id']) ? (int) $_GET['id'] : 0;
-$batchId = isset($_GET['batch_id']) ? (int) $_GET['batch_id'] : 0;
+// Only one current batch per course: hide the enrol button if already in another batch of it.
+$inOtherBatch = !$isEnrolled && (bool) Db::value($conn, "
+    SELECT 1 FROM enrollments e JOIN batches b ON b.batch_id = e.batch_id
+     WHERE e.student_id = ? AND b.course_id = ? AND e.enrollment_status IN ('Pending','Active','Completed') LIMIT 1",
+    [$studentId, $courseId]);
 
-if ($courseId <= 0 || $batchId <= 0) {
-    header("Location: courses.php");
-    exit();
-}
+$modules = Db::all($conn, "
+    SELECT m.module_id, m.module_name, m.module_order, m.description,
+           COALESCE(smp.progress_percentage, 0) AS progress_percentage,
+           COALESCE(smp.progress_status, 'not_started') AS progress_status,
+           smp.last_accessed_at,
+           COUNT(DISTINCT CASE WHEN lr.approval_status = 'approved' THEN lr.resource_id END) AS resource_count
+      FROM modules m
+      LEFT JOIN student_module_progress smp ON smp.module_id = m.module_id AND smp.student_id = ?
+      LEFT JOIN learning_resources lr ON lr.module_id = m.module_id
+     WHERE m.course_id = ?
+     GROUP BY m.module_id, m.module_name, m.module_order, m.description, smp.progress_percentage, smp.progress_status, smp.last_accessed_at
+     ORDER BY m.module_order, m.module_id", [$studentId, $courseId]);
 
-/*
-|--------------------------------------------------------------------------
-| HELPER FUNCTIONS
-|--------------------------------------------------------------------------
-*/
-
-
-function prettyStatus(string $status): string
-{
-    return ucwords(str_replace('_', ' ', $status));
-}
-
-/*
-|--------------------------------------------------------------------------
-| LOAD COURSE ONLY IF THIS STUDENT IS ENROLLED IN THE REQUESTED BATCH
-|--------------------------------------------------------------------------
-*/
-$stmt = $conn->prepare("
-    SELECT
-        e.enrollment_id,
-        e.enrollment_date,
-        e.enrollment_status,
-
-        b.batch_id,
-        b.batch_name,
-        b.start_date AS batch_start_date,
-        b.end_date AS batch_end_date,
-        b.status AS batch_status,
-
-        c.course_id,
-        c.course_name,
-        c.description,
-        c.course_fee,
-        c.status AS course_status,
-
-        s.subject_code,
-        s.subject_name,
-
-        at.term_name,
-        at.start_date AS term_start_date,
-        at.end_date AS term_end_date,
-        at.status AS term_status,
-
-        GROUP_CONCAT(
-            DISTINCT ua.fullname
-            ORDER BY ua.fullname
-            SEPARATOR ', '
-        ) AS teacher_names
-
-    FROM enrollments e
-
-    INNER JOIN batches b
-        ON b.batch_id = e.batch_id
-
-    INNER JOIN courses c
-        ON c.course_id = b.course_id
-
-    INNER JOIN academic_terms at
-        ON at.term_id = b.term_id
-
-    LEFT JOIN subjects s
-        ON s.subject_id = c.subject_id
-
-    LEFT JOIN teacher_courses tc
-        ON tc.course_id = c.course_id
-
-    LEFT JOIN user_accounts ua
-        ON ua.user_id = tc.teacher_id
-        AND ua.role = 'Teacher'
-
-    WHERE
-        e.student_id = ?
-        AND c.course_id = ?
-        AND b.batch_id = ?
-        AND e.enrollment_status IN (
-            'Pending',
-            'Active',
-            'Completed'
-        )
-
-    GROUP BY
-        e.enrollment_id,
-        e.enrollment_date,
-        e.enrollment_status,
-
-        b.batch_id,
-        b.batch_name,
-        b.start_date,
-        b.end_date,
-        b.status,
-
-        c.course_id,
-        c.course_name,
-        c.description,
-        c.course_fee,
-        c.status,
-
-        s.subject_code,
-        s.subject_name,
-
-        at.term_name,
-        at.start_date,
-        at.end_date,
-        at.status
-
-    LIMIT 1
-");
-
-$stmt->bind_param(
-    "iii",
-    $studentId,
-    $courseId,
-    $batchId
-);
-
-$stmt->execute();
-$course = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-/*
-|--------------------------------------------------------------------------
-| SECURITY: STUDENT MUST BE ENROLLED IN THIS EXACT COURSE/BATCH
-|--------------------------------------------------------------------------
-*/
-if (!$course) {
-    header("Location: courses.php");
-    exit();
-}
-
-/*
-|--------------------------------------------------------------------------
-| LOAD COURSE MODULES + STUDENT PROGRESS + APPROVED RESOURCE COUNTS
-|--------------------------------------------------------------------------
-*/
-$stmt = $conn->prepare("
-    SELECT
-        m.module_id,
-        m.module_name,
-        m.module_order,
-        m.description,
-
-        COALESCE(
-            smp.progress_percentage,
-            0
-        ) AS progress_percentage,
-
-        COALESCE(
-            smp.progress_status,
-            'not_started'
-        ) AS progress_status,
-
-        smp.last_accessed_at,
-        smp.completed_at,
-
-        COUNT(
-            DISTINCT CASE
-                WHEN lr.approval_status = 'approved'
-                THEN lr.resource_id
-            END
-        ) AS resource_count
-
-    FROM modules m
-
-    LEFT JOIN student_module_progress smp
-        ON smp.module_id = m.module_id
-        AND smp.student_id = ?
-
-    LEFT JOIN learning_resources lr
-        ON lr.module_id = m.module_id
-
-    WHERE
-        m.course_id = ?
-
-    GROUP BY
-        m.module_id,
-        m.module_name,
-        m.module_order,
-        m.description,
-        smp.progress_percentage,
-        smp.progress_status,
-        smp.last_accessed_at,
-        smp.completed_at
-
-    ORDER BY
-        m.module_order ASC,
-        m.module_id ASC
-");
-
-$stmt->bind_param(
-    "ii",
-    $studentId,
-    $courseId
-);
-
-$stmt->execute();
-$modules = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$stmt->close();
-
-/*
-|--------------------------------------------------------------------------
-| COURSE COUNTS AND PROGRESS
-|--------------------------------------------------------------------------
-*/
-$moduleCount = count($modules);
 $resourceCount = 0;
-$completedModuleCount = 0;
+$completedModules = 0;
 $progressTotal = 0.0;
-
 foreach ($modules as $module) {
     $resourceCount += (int) $module['resource_count'];
     $progressTotal += (float) $module['progress_percentage'];
-
-    if ($module['progress_status'] === 'completed') {
-        $completedModuleCount++;
-    }
+    $completedModules += $module['progress_status'] === 'completed' ? 1 : 0;
 }
+$courseProgress = $modules ? round($progressTotal / count($modules), 1) : 0;
 
-$courseProgress = $moduleCount > 0
-    ? round($progressTotal / $moduleCount, 2)
-    : 0;
+$assessmentCounts = Db::one($conn, "
+    SELECT SUM(assessment_type = 'assignment') AS assignments, SUM(assessment_type = 'quiz') AS quizzes, SUM(assessment_type = 'exam') AS exams
+      FROM assessments WHERE batch_id = ? AND status IN ('published','closed')", [$batchId]);
 
-/*
-|--------------------------------------------------------------------------
-| LOAD ASSESSMENT COUNTS FOR THIS EXACT BATCH
-| Only published/closed assessments are visible to students.
-|--------------------------------------------------------------------------
-*/
-$stmt = $conn->prepare("
-    SELECT
-        SUM(
-            CASE
-                WHEN assessment_type = 'assignment'
-                THEN 1
-                ELSE 0
-            END
-        ) AS assignment_count,
+$due = $isEnrolled ? PaymentRepository::courseDue($conn, $studentId, (int) $course['enrollment_id']) : null;
+$outstanding = $due && in_array($course['enrollment_status'], ['Pending', 'Active'], true) ? (float) $due['outstanding_amount'] : 0.0;
+$progressTone = $courseProgress >= 75 ? 'success' : ($courseProgress >= 40 ? 'warning' : 'danger');
 
-        SUM(
-            CASE
-                WHEN assessment_type = 'quiz'
-                THEN 1
-                ELSE 0
-            END
-        ) AS quiz_count,
-
-        SUM(
-            CASE
-                WHEN assessment_type = 'exam'
-                THEN 1
-                ELSE 0
-            END
-        ) AS exam_count
-
-    FROM assessments
-
-    WHERE
-        batch_id = ?
-        AND status IN (
-            'published',
-            'closed'
-        )
-");
-
-$stmt->bind_param(
-    "i",
-    $batchId
-);
-
-$stmt->execute();
-$assessmentCounts = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-$assignmentCount = (int) ($assessmentCounts['assignment_count'] ?? 0);
-$quizCount = (int) ($assessmentCounts['quiz_count'] ?? 0);
-$examCount = (int) ($assessmentCounts['exam_count'] ?? 0);
-
-/*
-|--------------------------------------------------------------------------
-| DISPLAY VALUES
-|--------------------------------------------------------------------------
-*/
-$courseName = $course['course_name'];
-$courseCode = $course['subject_code'] ?: ('COURSE-' . $course['course_id']);
-$subjectName = $course['subject_name'] ?: 'General';
-$batchName = $course['batch_name'];
-$courseDescription = $course['description'] ?: 'No course description has been added yet.';
-$enrollmentStatus = $course['enrollment_status'];
-$pageTitle = 'Course Details';
-$activeNav = 'course_details.php';
+$pageTitle = $course['course_name'];
+$pageSubtitle = trim(($course['course_code'] ?: '') . ' · ' . $course['batch_name'], ' ·');
 require '../includes/layout_top.php';
 ?>
-
-
-            <?php if ($enrollmentStatus === 'Pending'): ?>
-                <div
-                    style="
-                        margin-bottom:20px;
-                        padding:14px 16px;
-                        border-radius:12px;
-                        background:#fff7ed;
-                        color:#9a3412;
-                        border:1px solid #fed7aa;
-                    "
-                >
-                    <i class="fas fa-clock"></i>
-                    Your enrollment is currently pending.
-                </div>
-            <?php endif; ?>
-
-            <!-- =================================================
-                 COURSE SUMMARY
-                 ================================================= -->
-            <section class="overview-cards">
-
-                <article class="summary-card">
-                    <div>
-                        <p class="card-label">
-                            <?php echo e($courseCode); ?>
-                        </p>
-
-                        <h2>
-                            <?php echo e($courseName); ?>
-                        </h2>
-                    </div>
-
-                    <div class="summary-icon">
-                        <i class="fas fa-book-open"></i>
-                    </div>
-                </article>
-
-                <article class="stat-card">
-                    <div>
-                        <p class="card-label">Modules</p>
-                        <h3><?php echo $moduleCount; ?></h3>
-                    </div>
-
-                    <span class="stat-badge">
-                        <?php echo $completedModuleCount; ?> completed
-                    </span>
-                </article>
-
-                <article class="stat-card">
-                    <div>
-                        <p class="card-label">Progress</p>
-                        <h3><?php echo e($courseProgress); ?>%</h3>
-                    </div>
-
-                    <span class="stat-badge">
-                        Course completion
-                    </span>
-                </article>
-
-            </section>
-
-            <!-- =================================================
-                 COURSE INFORMATION
-                 ================================================= -->
-            <section class="course-detail-section">
-
-                <div class="course-detail-header">
-                    <div>
-                        <p class="card-label">Course Information</p>
-                        <h2><?php echo e($courseName); ?></h2>
-                        <p><?php echo e($subjectName); ?></p>
-                    </div>
-
-                    <a href="courses.php" class="secondary-btn">
-                        <i class="fas fa-arrow-left"></i>
-                        Back to Courses
-                    </a>
-                </div>
-
-                <div class="course-info-grid">
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-layer-group"></i>
-                        </div>
-
-                        <div>
-                            <span>Batch</span>
-                            <strong><?php echo e($batchName); ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-chalkboard-teacher"></i>
-                        </div>
-
-                        <div>
-                            <span>Teacher</span>
-                            <strong><?php echo e($teacherName); ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-calendar-alt"></i>
-                        </div>
-
-                        <div>
-                            <span>Academic Term</span>
-                            <strong><?php echo e($course['term_name']); ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-user-check"></i>
-                        </div>
-
-                        <div>
-                            <span>Enrollment</span>
-                            <strong><?php echo e($enrollmentStatus); ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-folder-open"></i>
-                        </div>
-
-                        <div>
-                            <span>Approved Resources</span>
-                            <strong><?php echo $resourceCount; ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-file-alt"></i>
-                        </div>
-
-                        <div>
-                            <span>Assignments</span>
-                            <strong><?php echo $assignmentCount; ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-question-circle"></i>
-                        </div>
-
-                        <div>
-                            <span>Quizzes</span>
-                            <strong><?php echo $quizCount; ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-clipboard-list"></i>
-                        </div>
-
-                        <div>
-                            <span>Exams</span>
-                            <strong><?php echo $examCount; ?></strong>
-                        </div>
-                    </div>
-
-                </div>
-
-                <div class="course-description">
-                    <h3>About This Course</h3>
-                    <p><?php echo nl2br(e($courseDescription)); ?></p>
-                </div>
-
-                <div class="course-info-grid" style="margin-top:20px;">
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-money-bill-wave"></i>
-                        </div>
-
-                        <div>
-                            <span>Course Fee</span>
-                            <strong>LKR <?php echo amount($course['course_fee']); ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-calendar-check"></i>
-                        </div>
-
-                        <div>
-                            <span>Enrolled On</span>
-                            <strong><?php echo e($course['enrollment_date']); ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-play"></i>
-                        </div>
-
-                        <div>
-                            <span>Batch Start</span>
-                            <strong><?php echo e($course['batch_start_date']); ?></strong>
-                        </div>
-                    </div>
-
-                    <div class="course-info-item">
-                        <div class="course-info-icon">
-                            <i class="fas fa-flag-checkered"></i>
-                        </div>
-
-                        <div>
-                            <span>Batch End</span>
-                            <strong>
-                                <?php echo e($course['batch_end_date'] ?: 'Not specified'); ?>
-                            </strong>
-                        </div>
-                    </div>
-
-                </div>
-
-            </section>
-
-            <!-- =================================================
-                 MODULES
-                 ================================================= -->
-            <section class="course-detail-section">
-
-                <div class="course-detail-header">
-                    <div>
-                        <p class="card-label">Course Content</p>
-                        <h2>Modules</h2>
-                        <p>
-                            Your module progress and approved resource counts
-                            are loaded directly from the database.
-                        </p>
-                    </div>
-                </div>
-
-                <?php if (empty($modules)): ?>
-
-                    <div class="course-empty-state">
-                        <div class="course-empty-icon">
-                            <i class="fas fa-layer-group"></i>
-                        </div>
-
-                        <h3>No Modules Available</h3>
-
-                        <p>
-                            No modules have been added to this course yet.
-                        </p>
-                    </div>
-
-                <?php else: ?>
-
-                    <div class="card-grid">
-
-                        <?php foreach ($modules as $module): ?>
-
-                            <?php
-                            $moduleProgress = (float) $module['progress_percentage'];
-                            $moduleStatus = prettyStatus($module['progress_status']);
-                            ?>
-
-                            <article class="dashboard-card">
-
-                                <div class="card-icon bg-blue">
-                                    <i class="fas fa-layer-group"></i>
-                                </div>
-
-                                <p class="card-label">
-                                    Module <?php echo (int) $module['module_order']; ?>
-                                </p>
-
-                                <h3>
-                                    <?php echo e($module['module_name']); ?>
-                                </h3>
-
-                                <p>
-                                    <?php
-                                    echo e(
-                                        $module['description']
-                                        ?: 'No description has been added for this module.'
-                                    );
-                                    ?>
-                                </p>
-
-                                <p>
-                                    <strong>Resources:</strong>
-                                    <?php echo (int) $module['resource_count']; ?>
-                                </p>
-
-                                <p>
-                                    <strong>Status:</strong>
-                                    <?php echo e($moduleStatus); ?>
-                                </p>
-
-                                <div style="margin-top:14px;">
-                                    <div
-                                        style="
-                                            display:flex;
-                                            justify-content:space-between;
-                                            gap:10px;
-                                            margin-bottom:6px;
-                                            font-size:13px;
-                                        "
-                                    >
-                                        <span>Progress</span>
-                                        <strong><?php echo e($moduleProgress); ?>%</strong>
-                                    </div>
-
-                                    <div
-                                        style="
-                                            width:100%;
-                                            height:9px;
-                                            border-radius:999px;
-                                            overflow:hidden;
-                                            background:#e5e7eb;
-                                        "
-                                    >
-                                        <div
-                                            style="
-                                                width:<?php echo max(0, min(100, $moduleProgress)); ?>%;
-                                                height:100%;
-                                                background:currentColor;
-                                            "
-                                        ></div>
-                                    </div>
-                                </div>
-
-                                <div
-                                    class="form-actions"
-                                    style="justify-content:flex-start; margin-top:16px;"
-                                >
-                                    <a
-                                        class="primary-btn"
-                                        href="materials.php?course_id=<?php echo $courseId; ?>&batch_id=<?php echo $batchId; ?>&module_id=<?php echo (int) $module['module_id']; ?>"
-                                    >
-                                        <i class="fas fa-folder-open"></i>
-                                        View Resources
-                                    </a>
-                                </div>
-
-                            </article>
-
-                        <?php endforeach; ?>
-
-                    </div>
-
+<div class="page-actions">
+    <a href="<?= e(url('student/courses.php')) ?>" class="btn btn-ghost"><i class="fa-solid fa-arrow-left"></i> My courses</a>
+</div>
+
+<?php if ($isEnrolled && $course['enrollment_status'] === 'Pending' && $outstanding > 0): ?>
+    <div class="alert alert-warning">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <span>This enrolment is waiting for the course fee. Pay at least the first instalment to activate it.</span>
+        <a class="btn btn-primary btn-sm" href="<?= e(url('payments/checkout.php', ['type' => 'course', 'id' => (int) $course['enrollment_id']])) ?>"><i class="fa-solid fa-credit-card"></i> Pay <?= e(money($outstanding)) ?></a>
+    </div>
+<?php endif; ?>
+
+<?php if ($isEnrolled): ?>
+    <div class="stat-grid">
+        <div class="stat-card">
+            <span class="stat-icon"><i class="fa-solid fa-layer-group"></i></span>
+            <div class="stat-body"><div class="stat-label">Modules</div><div class="stat-value"><?= count($modules) ?></div><div class="stat-meta"><?= $completedModules ?> completed</div></div>
+        </div>
+        <div class="stat-card">
+            <span class="stat-icon tone-<?= $progressTone ?>"><i class="fa-solid fa-chart-line"></i></span>
+            <div class="stat-body"><div class="stat-label">Progress</div><div class="stat-value"><?= e((string) $courseProgress) ?>%</div></div>
+        </div>
+        <div class="stat-card">
+            <span class="stat-icon tone-info"><i class="fa-solid fa-folder-open"></i></span>
+            <div class="stat-body"><div class="stat-label">Resources</div><div class="stat-value"><?= $resourceCount ?></div></div>
+        </div>
+        <div class="stat-card">
+            <span class="stat-icon tone-<?= $outstanding > 0 ? 'danger' : 'success' ?>"><i class="fa-solid fa-wallet"></i></span>
+            <div class="stat-body"><div class="stat-label">Fee due</div><div class="stat-value"><?= e(money($outstanding)) ?></div></div>
+        </div>
+    </div>
+<?php endif; ?>
+
+<div class="grid-2 align-start">
+    <section class="card">
+        <div class="card-header"><h2><i class="fa-solid fa-book-open"></i> About this course</h2></div>
+        <div class="card-body">
+            <p><?= nl2br(e($course['description'] ?: 'No course description has been added yet.')) ?></p>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2><i class="fa-solid fa-circle-info"></i> Details</h2>
+            <?= $isEnrolled ? status_badge($course['enrollment_status']) : status_badge('info', 'Not enrolled') ?>
+        </div>
+        <div class="card-body">
+            <dl class="kv-list">
+                <dt>Subject</dt><dd><?= e($course['subject_name'] ?: 'General') ?></dd>
+                <dt>Batch</dt><dd><?= e($course['batch_name']) ?></dd>
+                <dt>Term</dt><dd><?= e($course['term_name']) ?></dd>
+                <dt>Dates</dt><dd><?= e(format_date($course['batch_start_date'])) ?> – <?= $course['batch_end_date'] ? e(format_date($course['batch_end_date'])) : 'open' ?></dd>
+                <?php if ($course['duration_weeks']): ?><dt>Duration</dt><dd><?= (int) $course['duration_weeks'] ?> weeks</dd><?php endif; ?>
+                <dt>Teachers</dt><dd><?= e($course['teacher_names'] ?: 'Not assigned') ?></dd>
+                <dt>Course fee</dt><dd><?= (float) $course['course_fee'] > 0 ? e(money($course['course_fee'])) : 'Free' ?></dd>
+                <?php if ($isEnrolled): ?>
+                    <dt>Enrolled on</dt><dd><?= e(format_date($course['enrollment_date'])) ?></dd>
+                    <?php if ($due): ?><dt>Paid so far</dt><dd><?= e(money($due['amount_paid'])) ?></dd><?php endif; ?>
                 <?php endif; ?>
+            </dl>
+            <?php if (!$isEnrolled): ?>
+                <div class="divider"></div>
+                <?php if ($inOtherBatch): ?>
+                    <p class="text-sm text-muted">You are already enrolled in another batch of this course.</p>
+                <?php else: ?>
+                    <form method="post" action="<?= e(url('student/courses.php')) ?>" data-confirm="Enrol in <?= e($course['course_name']) ?> (<?= e($course['batch_name']) ?>)?<?= (float) $course['course_fee'] > 0 ? ' You will be taken to the payment page for the ' . e(money($course['course_fee'])) . ' course fee.' : '' ?>">
+                        <?= Csrf::field() ?>
+                        <input type="hidden" name="batch_id" value="<?= (int) $course['batch_id'] ?>">
+                        <button type="submit" name="enroll_batch" value="1" class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> Enrol in this batch</button>
+                    </form>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+    </section>
+</div>
 
-            </section>
+<?php if ($isEnrolled): ?>
+    <section class="card">
+        <div class="card-header"><h2><i class="fa-solid fa-bolt"></i> Shortcuts</h2></div>
+        <div class="card-body">
+            <div class="shortcut-grid">
+                <a class="shortcut" href="<?= e(url('student/materials.php', ['course_id' => $courseId])) ?>"><i class="fa-solid fa-folder-open"></i><span>Materials</span><small><?= $resourceCount ?> resources</small></a>
+                <a class="shortcut" href="<?= e(url('student/assignments.php', ['course_id' => $courseId])) ?>"><i class="fa-solid fa-file-lines"></i><span>Assignments</span><small><?= (int) ($assessmentCounts['assignments'] ?? 0) ?> published</small></a>
+                <a class="shortcut" href="<?= e(url('student/quizzes.php', ['course_id' => $courseId])) ?>"><i class="fa-solid fa-square-check"></i><span>Quizzes</span><small><?= (int) ($assessmentCounts['quizzes'] ?? 0) ?> published</small></a>
+                <a class="shortcut" href="<?= e(url('student/exams.php', ['course_id' => $courseId])) ?>"><i class="fa-solid fa-file-pen"></i><span>Exams</span><small><?= (int) ($assessmentCounts['exams'] ?? 0) ?> published</small></a>
+                <a class="shortcut" href="<?= e(url('student/discussions.php', ['course_id' => $courseId, 'batch_id' => $batchId])) ?>"><i class="fa-solid fa-comments"></i><span>Discussions</span><small>Ask and answer</small></a>
+            </div>
+        </div>
+    </section>
+<?php endif; ?>
 
-            <!-- =================================================
-                 QUICK COURSE ACTIONS
-                 ================================================= -->
-            <section class="card-grid">
-
-                <a
-                    href="materials.php?course_id=<?php echo $courseId; ?>&batch_id=<?php echo $batchId; ?>"
-                    class="dashboard-card"
-                >
-                    <div class="card-icon bg-blue">
-                        <i class="fas fa-folder-open"></i>
+<section class="card">
+    <div class="card-header">
+        <h2><i class="fa-solid fa-layer-group"></i> Modules</h2>
+        <span class="text-muted text-sm"><?= count($modules) ?> module(s)</span>
+    </div>
+    <?php if (!$modules): ?>
+        <div class="empty-state">
+            <i class="fa-solid fa-layer-group"></i>
+            <h3>No modules yet</h3>
+            <p>The teacher has not added modules to this course yet.</p>
+        </div>
+    <?php else: ?>
+        <div class="list">
+            <?php foreach ($modules as $module): ?>
+                <?php $pct = max(0, min(100, (float) $module['progress_percentage'])); ?>
+                <div class="list-item progress-item">
+                    <div class="progress-item-head">
+                        <div>
+                            <span class="section-label">Module <?= (int) $module['module_order'] ?></span>
+                            <h4><?= e($module['module_name']) ?></h4>
+                            <?php if ($module['description']): ?><p><?= e($module['description']) ?></p><?php endif; ?>
+                            <div class="meta-row">
+                                <span><i class="fa-solid fa-folder-open"></i> <?= (int) $module['resource_count'] ?> resource(s)</span>
+                                <?php if ($isEnrolled && $module['last_accessed_at']): ?><span><i class="fa-solid fa-clock"></i> Last opened <?= e(time_ago($module['last_accessed_at'])) ?></span><?php endif; ?>
+                            </div>
+                        </div>
+                        <?php if ($isEnrolled): ?>
+                            <div class="table-actions">
+                                <?= status_badge($module['progress_status']) ?>
+                                <a class="btn btn-ghost btn-sm" href="<?= e(url('student/materials.php', ['course_id' => $courseId, 'module_id' => (int) $module['module_id']])) ?>"><i class="fa-solid fa-folder-open"></i> Open</a>
+                            </div>
+                        <?php endif; ?>
                     </div>
-
-                    <h3>Materials</h3>
-
-                    <p>
-                        View approved notes, tutes, recordings and other resources.
-                    </p>
-                </a>
-
-                <a
-                    href="assignments.php?course_id=<?php echo $courseId; ?>&batch_id=<?php echo $batchId; ?>"
-                    class="dashboard-card"
-                >
-                    <div class="card-icon bg-green">
-                        <i class="fas fa-file-alt"></i>
-                    </div>
-
-                    <h3>Assignments</h3>
-
-                    <p>
-                        View and submit assignments for this batch.
-                    </p>
-                </a>
-
-                <a
-                    href="quizzes.php?course_id=<?php echo $courseId; ?>&batch_id=<?php echo $batchId; ?>"
-                    class="dashboard-card"
-                >
-                    <div class="card-icon bg-purple">
-                        <i class="fas fa-question-circle"></i>
-                    </div>
-
-                    <h3>Quizzes</h3>
-
-                    <p>
-                        View available quizzes for this batch.
-                    </p>
-                </a>
-
-                <a
-                    href="discussions.php?course_id=<?php echo $courseId; ?>&batch_id=<?php echo $batchId; ?>"
-                    class="dashboard-card"
-                >
-                    <div class="card-icon bg-teal">
-                        <i class="fas fa-comments"></i>
-                    </div>
-
-                    <h3>Discussions</h3>
-
-                    <p>
-                        Participate in discussions for your enrolled batch.
-                    </p>
-                </a>
-
-            </section>
+                    <?php if ($isEnrolled): ?>
+                        <div class="progress-row">
+                            <span class="text-sm text-muted">Progress</span>
+                            <div class="progress"><span style="width: <?= e((string) $pct) ?>%"></span></div>
+                            <span class="text-sm"><?= e((string) round($pct)) ?>%</span>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>

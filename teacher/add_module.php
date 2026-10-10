@@ -1,78 +1,67 @@
 <?php
+/**
+ * Add a module to one of my courses (a course in which I teach a batch).
+ * The position defaults to the next free number in the course.
+ */
 require __DIR__ . '/includes/bootstrap.php';
-$message = '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $moduleName = trim($_POST['module_name'] ?? '');
-    $moduleOrder = trim($_POST['module_order'] ?? '');
-    $description = trim($_POST['description'] ?? '');
-    $batchId = trim($_POST['batch_id'] ?? '');
+$me = (int) Auth::id();
+$courses = TeacherRepository::courses($conn, $me);
+$errors = [];
 
-    if ($moduleName === '' || $moduleOrder === '' || $description === '' || $batchId === '') {
-        $message = 'Please fill in all fields.';
+$courseId = input_int('course_id');
+$values = [
+    'course_id'    => $courseId,
+    'module_name'  => input('module_name'),
+    'module_order' => input('module_order'),
+    'description'  => input('description'),
+];
+
+if (is_post()) {
+    if (!TeacherRepository::teachesCourse($conn, $me, $courseId)) {
+        $errors['course_id'] = 'Choose one of the courses you teach.';
     } else {
-        $stmt = $conn->prepare('INSERT INTO modules (module_name, module_order, description, course_id) VALUES (?, ?, ?, ?)');
-        if ($stmt) {
-            $stmt->bind_param('sisi', $moduleName, $moduleOrder, $description, $batchId);
-            if ($stmt->execute()) {
-                header('Location: modules.php');
-                exit;
-            } else {
-                $message = 'Unable to add module.';
-            }
-            $stmt->close();
-        } else {
-            $message = 'Database error.';
+        $errors = TeacherRepository::validateModule($conn, $_POST, $courseId);
+    }
+
+    if (!$errors) {
+        try {
+            $id = Db::insert(
+                $conn,
+                'INSERT INTO modules (course_id, module_name, module_order, description) VALUES (?, ?, ?, ?)',
+                [$courseId, $values['module_name'], (int) $values['module_order'], $values['description'] !== '' ? $values['description'] : null]
+            );
+            AuditLog::record($conn, 'module_created', 'module', $id, 'Created module "' . $values['module_name'] . '"');
+            Flash::success('Module "' . $values['module_name'] . '" added.');
+            redirect('teacher/modules.php?course_id=' . $courseId);
+        } catch (Throwable $e) {
+            $errors['form'] = Db::friendlyError($e);
         }
     }
+} elseif ($courseId && TeacherRepository::teachesCourse($conn, $me, $courseId)) {
+    $values['module_order'] = (int) Db::value($conn, 'SELECT COALESCE(MAX(module_order), 0) + 1 FROM modules WHERE course_id = ?', [$courseId]);
+} else {
+    $values['course_id'] = count($courses) === 1 ? (int) $courses[0]['course_id'] : 0;
+    $values['module_order'] = 1;
 }
+
+$courseLocked = false;
 $pageTitle = 'Add Module';
-$activeNav = 'add_module.php';
+$pageSubtitle = 'Create a new module for one of your courses';
 require '../includes/layout_top.php';
 ?>
+<?php if (isset($errors['form'])): ?>
+    <div class="alert alert-danger"><i class="fa-solid fa-circle-exclamation"></i><span><?= e($errors['form']) ?></span></div>
+<?php endif; ?>
 
-                <section class="page-header">
-                    <div>
-                        <p class="card-label">Module management</p>
-                        <h2>Create a new learning module.</h2>
-                    </div>
-                </section>
-
-                <section class="panel">
-                    <?php if ($message !== ''): ?>
-                        <p class="card-label" style="margin-bottom: 12px; color: #c92a2a;"><?php echo htmlspecialchars($message); ?></p>
-                    <?php endif; ?>
-
-                    <form class="form-grid" method="POST" action="add_module.php">
-                        <div class="form-field">
-                            <label for="module_name">Module Name</label>
-                            <input id="module_name" name="module_name" type="text" required>
-                        </div>
-                        <div class="form-field">
-                            <label for="module_order">Module Order</label>
-                            <input id="module_order" name="module_order" type="number" required>
-                        </div>
-                        <div class="form-field full-width">
-                            <label for="description">Description</label>
-                            <textarea id="description" name="description" rows="4" required></textarea>
-                        </div>
-                        <div class="form-field">
-                            <label for="batch_id">Course</label>
-                            <select id="batch_id" name="batch_id" required>
-                                <option value="">-- Select a course --</option>
-                                <?php
-                                $courseList = $conn->query("SELECT course_id, course_name FROM courses ORDER BY course_name");
-                                while ($c = $courseList->fetch_assoc()):
-                                ?>
-                                    <option value="<?php echo (int) $c['course_id']; ?>">
-                                        <?php echo htmlspecialchars($c['course_name']); ?>
-                                    </option>
-                                <?php endwhile; ?>
-                            </select>
-                        </div>
-                        <div class="form-field full-width">
-                            <button class="btn btn-primary" type="submit">Save Module</button>
-                        </div>
-                    </form>
-                </section>
+<section class="card form-card">
+    <div class="card-header"><h2><i class="fa-solid fa-layer-group"></i> Module details</h2></div>
+    <div class="card-body">
+        <?php if (!$courses): ?>
+            <div class="empty-state"><i class="fa-solid fa-book"></i><h3>No courses</h3><p>You can add modules once you are assigned to a batch.</p></div>
+        <?php else: ?>
+            <?php require __DIR__ . '/includes/module_form.php'; ?>
+        <?php endif; ?>
+    </div>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>

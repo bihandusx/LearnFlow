@@ -1,87 +1,57 @@
 <?php
+/**
+ * Edit a module of one of my courses. Modules of courses I do not teach
+ * return 404. The course itself cannot be changed.
+ */
 require __DIR__ . '/includes/bootstrap.php';
-$moduleId = isset($_GET['id']) ? (int) $_GET['id'] : 0;
-$message = '';
-$module = null;
 
-if ($moduleId > 0) {
-    $stmt = $conn->prepare('SELECT module_id, module_name, module_order, description, course_id FROM modules WHERE module_id = ?');
-    if ($stmt) {
-        $stmt->bind_param('i', $moduleId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        $module = $result->fetch_assoc();
-        $stmt->close();
-    }
+$me = (int) Auth::id();
+$module = TeacherRepository::module($conn, $me, input_int('id'));
+if (!$module) {
+    abort(404, 'This module does not exist or belongs to a course you do not teach.');
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $moduleId = isset($_POST['module_id']) ? (int) $_POST['module_id'] : 0;
-    $moduleName = trim($_POST['module_name'] ?? '');
-    $moduleOrder = trim($_POST['module_order'] ?? '');
-    $description = trim($_POST['description'] ?? '');
-    $batchId = trim($_POST['batch_id'] ?? '');
+$moduleId = (int) $module['module_id'];
+$courses = TeacherRepository::courses($conn, $me);
+$errors = [];
+$values = [
+    'course_id'    => (int) $module['course_id'],
+    'module_name'  => is_post() ? input('module_name') : $module['module_name'],
+    'module_order' => is_post() ? input('module_order') : $module['module_order'],
+    'description'  => is_post() ? input('description') : (string) $module['description'],
+];
 
-    if ($moduleId > 0 && $moduleName !== '' && $moduleOrder !== '' && $description !== '' && $batchId !== '') {
-        $stmt = $conn->prepare('UPDATE modules SET module_name = ?, module_order = ?, description = ?, course_id = ? WHERE module_id = ?');
-        if ($stmt) {
-            $stmt->bind_param('sissi', $moduleName, $moduleOrder, $description, $batchId, $moduleId);
-            if ($stmt->execute()) {
-                header('Location: modules.php');
-                exit;
-            } else {
-                $message = 'Unable to update module.';
-            }
-            $stmt->close();
-        } else {
-            $message = 'Database error.';
+if (is_post()) {
+    $errors = TeacherRepository::validateModule($conn, $_POST, (int) $module['course_id'], $moduleId);
+    if (!$errors) {
+        try {
+            Db::exec(
+                $conn,
+                'UPDATE modules SET module_name = ?, module_order = ?, description = ? WHERE module_id = ?',
+                [$values['module_name'], (int) $values['module_order'], $values['description'] !== '' ? $values['description'] : null, $moduleId]
+            );
+            AuditLog::record($conn, 'module_updated', 'module', $moduleId, 'Updated module "' . $values['module_name'] . '"');
+            Flash::success('Module updated.');
+            redirect('teacher/modules.php?course_id=' . (int) $module['course_id']);
+        } catch (Throwable $e) {
+            $errors['form'] = Db::friendlyError($e);
         }
-    } else {
-        $message = 'Please fill in all fields.';
     }
 }
 
-if ($module === null) {
-    $module = array('module_id' => 0, 'module_name' => '', 'module_order' => '', 'description' => '', 'course_id' => '');
-}
+$courseLocked = true;
 $pageTitle = 'Edit Module';
-$activeNav = 'edit_module.php';
+$pageSubtitle = $module['course_name'] . ' — ' . $module['module_name'];
 require '../includes/layout_top.php';
 ?>
+<?php if (isset($errors['form'])): ?>
+    <div class="alert alert-danger"><i class="fa-solid fa-circle-exclamation"></i><span><?= e($errors['form']) ?></span></div>
+<?php endif; ?>
 
-                <section class="page-header">
-                    <div>
-                        <p class="card-label">Module management</p>
-                        <h2>Update an existing learning module.</h2>
-                    </div>
-                </section>
-
-                <section class="panel">
-                    <?php if ($message !== ''): ?>
-                        <p class="card-label" style="margin-bottom: 12px; color: #c92a2a;"><?php echo htmlspecialchars($message); ?></p>
-                    <?php endif; ?>
-
-                    <form class="form-grid" method="POST" action="edit_module.php">
-                        <input type="hidden" name="module_id" value="<?php echo (int) $module['module_id']; ?>">
-                        <div class="form-field">
-                            <label for="module_name">Module Name</label>
-                            <input id="module_name" name="module_name" type="text" value="<?php echo htmlspecialchars($module['module_name']); ?>" required>
-                        </div>
-                        <div class="form-field">
-                            <label for="module_order">Module Order</label>
-                            <input id="module_order" name="module_order" type="number" value="<?php echo htmlspecialchars($module['module_order']); ?>" required>
-                        </div>
-                        <div class="form-field full-width">
-                            <label for="description">Description</label>
-                            <textarea id="description" name="description" rows="4" required><?php echo htmlspecialchars($module['description']); ?></textarea>
-                        </div>
-                        <div class="form-field">
-                            <label for="batch_id">Batch ID</label>
-                            <input id="batch_id" name="batch_id" type="number" value="<?php echo htmlspecialchars($module['course_id']); ?>" required>
-                        </div>
-                        <div class="form-field full-width">
-                            <button class="btn btn-primary" type="submit">Update Module</button>
-                        </div>
-                    </form>
-                </section>
+<section class="card form-card">
+    <div class="card-header"><h2><i class="fa-solid fa-pen"></i> Module details</h2></div>
+    <div class="card-body">
+        <?php require __DIR__ . '/includes/module_form.php'; ?>
+    </div>
+</section>
 <?php require '../includes/layout_bottom.php'; ?>
