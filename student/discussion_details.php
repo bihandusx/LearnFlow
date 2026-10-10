@@ -27,14 +27,6 @@ if ($forumId <= 0) {
 |--------------------------------------------------------------------------
 */
 
-function e($value): string
-{
-    return htmlspecialchars(
-        (string) $value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
-}
 
 
 /*
@@ -1803,5 +1795,4 @@ require '../includes/layout_top.php';
 
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

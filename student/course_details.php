@@ -35,15 +35,7 @@ if ($courseId <= 0 || $batchId <= 0) {
 | HELPER FUNCTIONS
 |--------------------------------------------------------------------------
 */
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
-function money($amount): string
-{
-    return number_format((float) $amount, 2);
-}
 
 function prettyStatus(string $status): string
 {
@@ -516,7 +508,7 @@ require '../includes/layout_top.php';
 
                         <div>
                             <span>Course Fee</span>
-                            <strong>LKR <?php echo money($course['course_fee']); ?></strong>
+                            <strong>LKR <?php echo amount($course['course_fee']); ?></strong>
                         </div>
                     </div>
 
@@ -755,5 +747,4 @@ require '../includes/layout_top.php';
                 </a>
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

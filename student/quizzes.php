@@ -11,10 +11,6 @@ if (
 }
 
 $studentId = (int) $_SESSION['user_id'];
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
 function formatDateTimeValue(?string $value): string
 {
@@ -433,5 +429,4 @@ require '../includes/layout_top.php';
                     </div>
                 <?php endif; ?>
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

@@ -1,23 +1,8 @@
 <?php
 /**
- * LearnFlow entry point.
- * If the visitor already has a session, send them straight to their
- * dashboard; otherwise send them to the login page.
+ * Entry point: signed-in users go to their own dashboard, everyone else to
+ * the login page. The role always comes from the authenticated session.
  */
-session_start();
+require_once __DIR__ . '/includes/core/bootstrap.php';
 
-if (isset($_SESSION['user_id'], $_SESSION['role'])) {
-    $destinations = [
-        'Student'             => 'student/dashboard.php',
-        'Teacher'             => 'teacher/dashboard.php',
-        'Parent'              => 'parent/dashboard.php',
-        'Admin'                => 'admin/dashboard.php',
-        'AcademicCoordinator'  => 'coordinator/dashboard.php',
-    ];
-    $role = $_SESSION['role'];
-    header('Location: ' . ($destinations[$role] ?? 'auth/login.php'));
-    exit();
-}
-
-header('Location: auth/login.php');
-exit();
+redirect(Auth::check() ? Auth::homeFor(Auth::role()) : 'auth/login.php');

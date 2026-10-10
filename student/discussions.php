@@ -8,10 +8,6 @@ if (!isset($_SESSION['user_id'], $_SESSION['role']) || $_SESSION['role'] !== 'St
 }
 
 $userId = (int) $_SESSION['user_id'];
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
 $courseId = isset($_GET['course_id']) ? max(0, (int) $_GET['course_id']) : 0;
 $batchId  = isset($_GET['batch_id']) ? max(0, (int) $_GET['batch_id']) : 0;
@@ -198,5 +194,4 @@ require '../includes/layout_top.php';
                     </div>
                 <?php endif; ?>
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

@@ -8,9 +8,6 @@ if (!isset($_SESSION['user_id'], $_SESSION['role']) || $_SESSION['role'] !== 'St
 }
 
 $studentId = (int) $_SESSION['user_id'];
-function e($value): string {
-    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
-}
 function pct($score, $total): string {
     if ($score === null || (float)$total <= 0) return '-';
     return number_format(((float)$score / (float)$total) * 100, 1) . '%';
@@ -135,5 +132,4 @@ require '../includes/layout_top.php';
 </div>
 <?php endif; ?>
 </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

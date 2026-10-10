@@ -30,8 +30,15 @@
 --   Teacher:      saman.perera@learnflow.demo
 --   Teacher:      nadeesha.fernando@learnflow.demo
 --   Parent:       kamal.perera@learnflow.demo
---   Admin:        admin@learnflow.demo
---   Coordinator:  coordinator@learnflow.demo
+--   Admin:        admin@learnflow.demo        (Super Admin)
+--   Admin:        registrar@learnflow.demo    (Registrar)
+--   Admin:        finance@learnflow.demo      (Finance Officer)
+--   Coordinator:  coordinator@learnflow.demo  (Head of Computing)
+--   Coordinators: ruwan.j / dilani.s / tharindu.b @learnflow.demo
+--   Teachers:     ishara.m / kasun.w / anjali.r / roshan.d @learnflow.demo
+--   Students:     hiruni.f / sahan.p / dulaj.k / minuri.s / pasindu.r / tharushi.w / yasiru.g @learnflow.demo
+--   Parents:      sunethra.s / lalith.f / ayesha.g @learnflow.demo
+--   Pending teacher applicant: sanduni.h@learnflow.demo (cannot log in until approved)
 --
 -- NOTE:
 -- The schema contains 50 physical/base tables and 12 vw_* reporting views.
@@ -242,6 +249,10 @@ VALUES
 (2, 8, 2, 'Database Management Systems',
  'Database design, SQL querying, normalization, transactions and administration.',
  15000.00, 'active');
+
+-- Coordinator responsibility per course (a course may have several coordinators).
+INSERT INTO course_coordinator_assignments (course_id, coordinator_id, is_lead)
+VALUES (1, 8, TRUE), (2, 8, TRUE);
 
 
 INSERT INTO academic_terms
@@ -1348,6 +1359,253 @@ VALUES
 UPDATE enrollments
 SET enrollment_status = 'Completed'
 WHERE enrollment_id = 4;
+
+COMMIT;
+
+
+-- ============================================================
+-- 13. REALISTIC INSTITUTE SCOPE DATA
+-- ============================================================
+-- 3 departments, 4 coordinators (3 department heads), 3 admin staff
+-- with different levels, 7 teachers (1 still applying), 10 students,
+-- 4 parents (one with two children), 5 courses, 6 batches with lead and
+-- assistant teachers, classrooms, a weekly timetable, meetings,
+-- emergency contacts and a pending parent-link request.
+-- All accounts use the demo password: Password@123
+-- ============================================================
+
+START TRANSACTION;
+
+SET @learnflow_allow_privileged_user_create = 1;
+
+INSERT INTO user_accounts (user_id, fullname, email, password, phone, address, status, role) VALUES
+(9,  'Ruwan Jayawardena',    'ruwan.j@learnflow.demo',      '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0771234501', 'LearnFlow Academic Office', 'active', 'AcademicCoordinator'),
+(10, 'Dilani Senanayake',    'dilani.s@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0771234502', 'LearnFlow Academic Office', 'active', 'AcademicCoordinator'),
+(11, 'Tharindu Bandara',     'tharindu.b@learnflow.demo',   '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0771234503', 'LearnFlow Academic Office', 'active', 'AcademicCoordinator'),
+(12, 'Priyanka Gunasekara',  'registrar@learnflow.demo',    '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0112345679', 'LearnFlow Main Office', 'active', 'Admin'),
+(13, 'Chaminda Rathnayake',  'finance@learnflow.demo',      '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0112345680', 'LearnFlow Finance Office', 'active', 'Admin'),
+(14, 'Ishara Madushani',     'ishara.m@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0761234504', 'Dehiwala, Sri Lanka', 'active', 'Teacher'),
+(15, 'Kasun Wickramasinghe', 'kasun.w@learnflow.demo',      '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0761234505', 'Maharagama, Sri Lanka', 'active', 'Teacher'),
+(16, 'Anjali Ratnayake',     'anjali.r@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0761234506', 'Rajagiriya, Sri Lanka', 'active', 'Teacher'),
+(17, 'Roshan Dias',          'roshan.d@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0761234507', 'Moratuwa, Sri Lanka', 'active', 'Teacher'),
+(19, 'Hiruni Fernando',      'hiruni.f@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0711234509', 'Panadura, Sri Lanka', 'active', 'Student'),
+(20, 'Sahan Perera',         'sahan.p@learnflow.demo',      '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0711234510', 'Kottawa, Sri Lanka', 'active', 'Student'),
+(21, 'Dulaj Kumara',         'dulaj.k@learnflow.demo',      '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0711234511', 'Kurunegala, Sri Lanka', 'active', 'Student'),
+(22, 'Minuri Silva',         'minuri.s@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0711234512', 'Wattala, Sri Lanka', 'active', 'Student'),
+(23, 'Pasindu Rajapaksha',   'pasindu.r@learnflow.demo',    '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0711234513', 'Matara, Sri Lanka', 'active', 'Student'),
+(24, 'Tharushi Wijeratne',   'tharushi.w@learnflow.demo',   '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0711234514', 'Kadawatha, Sri Lanka', 'active', 'Student'),
+(25, 'Yasiru Gamage',        'yasiru.g@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0711234515', 'Ja-Ela, Sri Lanka', 'active', 'Student'),
+(26, 'Sunethra Silva',       'sunethra.s@learnflow.demo',   '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0701234516', 'Wattala, Sri Lanka', 'active', 'Parent'),
+(27, 'Lalith Fernando',      'lalith.f@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0701234517', 'Panadura, Sri Lanka', 'active', 'Parent'),
+(28, 'Ayesha Gamage',        'ayesha.g@learnflow.demo',     '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0701234518', 'Ja-Ela, Sri Lanka', 'active', 'Parent');
+
+SET @learnflow_allow_privileged_user_create = 0;
+
+-- A self-registered teacher who is still waiting for approval (shows in the Approval Queue).
+INSERT INTO user_accounts (user_id, fullname, email, password, phone, address, status, role) VALUES
+(18, 'Sanduni Herath', 'sanduni.h@learnflow.demo', '$2y$12$b1N1QNXAmmkYXFNJ1CJc9.HGsMVNtIlQ8pQ1Jv.Puk3gfLLLtml5y', '0761234508', 'Gampaha, Sri Lanka', 'pending', 'Teacher');
+
+-- Departments with their head coordinators
+INSERT INTO departments (department_id, department_code, department_name, description, head_coordinator_id, status) VALUES
+(1, 'COMP', 'School of Computing', 'Software engineering, web, data and programming courses.', 8, 'active'),
+(2, 'BUS',  'School of Business & Management', 'Business administration, accounting and management courses.', 10, 'active'),
+(3, 'LANG', 'School of Languages', 'English and professional communication courses.', 11, 'active');
+
+UPDATE course_coordinators SET department_id = 1, designation = 'Head of Computing'     WHERE coordinator_id = 8;
+UPDATE course_coordinators SET department_id = 1, designation = 'Programme Coordinator' WHERE coordinator_id = 9;
+UPDATE course_coordinators SET department_id = 2, designation = 'Head of Business'      WHERE coordinator_id = 10;
+UPDATE course_coordinators SET department_id = 3, designation = 'Head of Languages'     WHERE coordinator_id = 11;
+
+UPDATE system_administrators SET admin_level = 'super_admin',     designation = 'System Administrator' WHERE admin_id = 7;
+UPDATE system_administrators SET admin_level = 'registrar',       designation = 'Registrar'            WHERE admin_id = 12;
+UPDATE system_administrators SET admin_level = 'finance_officer', designation = 'Finance Officer'      WHERE admin_id = 13;
+
+UPDATE teachers SET department_id = 1, experience_years = 9, employment_type = 'full_time' WHERE teacher_id = 4;
+UPDATE teachers SET department_id = 1, experience_years = 6, employment_type = 'full_time' WHERE teacher_id = 5;
+UPDATE teachers SET qualification = 'BSc (Hons) in Software Engineering', specialization = 'Front-end Development', department_id = 1, experience_years = 3, employment_type = 'part_time' WHERE teacher_id = 14;
+UPDATE teachers SET qualification = 'MSc in Data Science', specialization = 'Python and Data Analytics', department_id = 1, experience_years = 5, employment_type = 'full_time' WHERE teacher_id = 15;
+UPDATE teachers SET qualification = 'MBA', specialization = 'Management and Marketing', department_id = 2, experience_years = 11, employment_type = 'full_time' WHERE teacher_id = 16;
+UPDATE teachers SET qualification = 'BA in English, CELTA', specialization = 'Business English', department_id = 3, experience_years = 7, employment_type = 'visiting' WHERE teacher_id = 17;
+UPDATE teachers SET qualification = 'BSc in Information Technology', specialization = 'Mobile Development', department_id = 1, experience_years = 2 WHERE teacher_id = 18;
+
+INSERT INTO teacher_applications (teacher_id, preferred_department_id, highest_qualification, experience_summary, cv_link) VALUES
+(18, 1, 'BSc in Information Technology', 'Two years as a junior mobile developer and part-time tutor for A/L ICT.', 'https://example.com/cv/sanduni-herath.pdf');
+
+INSERT INTO teacher_approvals (admin_id, teacher_id, decision, decision_date, remarks) VALUES
+(12, 14, 'approved', NOW(), 'Interview completed, qualifications verified.'),
+(12, 15, 'approved', NOW(), 'Interview completed, qualifications verified.'),
+(12, 16, 'approved', NOW(), 'Interview completed, qualifications verified.'),
+(12, 17, 'approved', NOW(), 'Visiting lecturer agreement signed.');
+
+UPDATE students SET registration_no = CASE student_id
+        WHEN 19 THEN 'LF-STU-0004' WHEN 20 THEN 'LF-STU-0005' WHEN 21 THEN 'LF-STU-0006'
+        WHEN 22 THEN 'LF-STU-0007' WHEN 23 THEN 'LF-STU-0008' WHEN 24 THEN 'LF-STU-0009'
+        WHEN 25 THEN 'LF-STU-0010' END,
+    date_of_birth = CASE student_id
+        WHEN 19 THEN '2004-03-11' WHEN 20 THEN '2003-07-22' WHEN 21 THEN '2002-12-05'
+        WHEN 22 THEN '2005-01-30' WHEN 23 THEN '2003-09-17' WHEN 24 THEN '2004-06-08'
+        WHEN 25 THEN '2005-10-19' END,
+    gender = CASE student_id
+        WHEN 19 THEN 'female' WHEN 20 THEN 'male' WHEN 21 THEN 'male'
+        WHEN 22 THEN 'female' WHEN 23 THEN 'male' WHEN 24 THEN 'female'
+        WHEN 25 THEN 'male' END
+WHERE student_id BETWEEN 19 AND 25;
+
+INSERT INTO parent_student (parent_id, student_id, relationship_type) VALUES
+(26, 22, 'Mother'),
+(27, 19, 'Father');
+
+INSERT INTO parent_link_requests (parent_id, student_id, registration_no, student_dob, relationship_type, dob_matches, status) VALUES
+(28, 25, 'LF-STU-0010', '2005-10-19', 'Mother', TRUE, 'pending');
+
+-- Subjects, courses and coordinator assignments
+INSERT INTO subjects (subject_id, subject_code, subject_name, description, status) VALUES
+(3, 'ICT-PROG', 'Programming', 'Programming fundamentals and problem solving.', 'active'),
+(4, 'BUS-MGT',  'Business Management', 'Principles of management, marketing and finance.', 'active'),
+(5, 'LANG-ENG', 'English Language', 'Professional and academic English.', 'active');
+
+UPDATE courses SET department_id = 1, course_code = 'CS-WAD',  duration_weeks = 16 WHERE course_id = 1;
+UPDATE courses SET department_id = 1, course_code = 'CS-DBMS', duration_weeks = 12 WHERE course_id = 2;
+
+INSERT INTO courses (course_id, coordinator_id, subject_id, department_id, course_code, course_name, description, course_fee, duration_weeks, status) VALUES
+(3, 9,  3, 1, 'CS-PY',    'Python Programming Fundamentals', 'Variables, control flow, functions, files and an introduction to data analysis with Python.', 16000.00, 12, 'active'),
+(4, 10, 4, 2, 'BUS-DBM',  'Diploma in Business Management', 'Management principles, marketing, accounting basics and organisational behaviour.', 25000.00, 24, 'active'),
+(5, 11, 5, 3, 'LANG-PEC', 'Professional English Communication', 'Business writing, presentations, meetings and interview skills.', 12000.00, 10, 'active');
+
+-- Courses 1 and 2 have two coordinators each (lead + programme coordinator).
+INSERT INTO course_coordinator_assignments (course_id, coordinator_id, is_lead) VALUES
+(1, 9, FALSE),
+(2, 9, FALSE),
+(3, 9, TRUE),
+(4, 10, TRUE),
+(5, 11, TRUE);
+
+INSERT INTO modules (module_id, course_id, module_name, module_order, description) VALUES
+(5,  3, 'Python Basics', 1, 'Syntax, variables, data types and operators.'),
+(6,  3, 'Functions and Files', 2, 'Reusable functions, modules and file handling.'),
+(7,  4, 'Principles of Management', 1, 'Planning, organising, leading and controlling.'),
+(8,  4, 'Marketing Fundamentals', 2, 'Market research, the marketing mix and branding.'),
+(9,  5, 'Business Writing', 1, 'Emails, reports and proposals.'),
+(10, 5, 'Presentations and Meetings', 2, 'Structuring talks and participating in meetings.');
+
+INSERT INTO learning_outcomes (course_id, outcome_code, description, bloom_level, created_by_coordinator_id) VALUES
+(1, 'LO1', 'Build accessible, responsive page layouts with semantic HTML and modern CSS.', 'create', 8),
+(1, 'LO2', 'Develop secure server-side features with PHP and MySQL using prepared statements.', 'apply', 8),
+(2, 'LO1', 'Design normalised relational schemas from business requirements.', 'create', 8),
+(2, 'LO2', 'Write SQL queries with joins, aggregation and transactions.', 'apply', 9),
+(3, 'LO1', 'Solve problems using Python control flow and functions.', 'apply', 9),
+(4, 'LO1', 'Explain core management functions in a business context.', 'understand', 10),
+(5, 'LO1', 'Write clear professional emails and reports.', 'apply', 11);
+
+INSERT INTO teacher_courses (teacher_id, course_id, assigned_by_coordinator_id, assigned_date) VALUES
+(14, 1, 8, CURRENT_DATE),
+(4,  3, 9, CURRENT_DATE),
+(15, 3, 9, CURRENT_DATE),
+(16, 4, 10, CURRENT_DATE),
+(17, 5, 11, CURRENT_DATE);
+
+INSERT INTO batches (batch_id, course_id, term_id, batch_name, max_students, start_date, end_date, status) VALUES
+(3, 1, 1, 'WAD-B (Weekend)', 25, DATE_SUB(CURRENT_DATE, INTERVAL 15 DAY), DATE_ADD(CURRENT_DATE, INTERVAL 95 DAY), 'active'),
+(4, 3, 1, 'PY-A',            30, DATE_SUB(CURRENT_DATE, INTERVAL 10 DAY), DATE_ADD(CURRENT_DATE, INTERVAL 75 DAY), 'active'),
+(5, 4, 1, 'DBM-A (Weekend)', 40, DATE_SUB(CURRENT_DATE, INTERVAL 25 DAY), DATE_ADD(CURRENT_DATE, INTERVAL 150 DAY), 'active'),
+(6, 5, 1, 'PEC-A (Online)',  35, DATE_SUB(CURRENT_DATE, INTERVAL 5 DAY),  DATE_ADD(CURRENT_DATE, INTERVAL 65 DAY), 'active');
+
+UPDATE batches SET max_students = 30 WHERE batch_id IN (1, 2);
+
+INSERT INTO batch_teachers (batch_id, teacher_id, teaching_role, assigned_by_coordinator_id) VALUES
+(1, 4,  'lead',      8),
+(1, 14, 'assistant', 8),
+(2, 5,  'lead',      8),
+(3, 14, 'lead',      8),
+(3, 4,  'assistant', 8),
+(4, 15, 'lead',      9),
+(4, 4,  'assistant', 9),
+(5, 16, 'lead',      10),
+(6, 17, 'lead',      11);
+
+-- Classrooms and weekly timetable (1 = Monday ... 7 = Sunday)
+INSERT INTO classrooms (classroom_id, room_code, room_name, capacity, room_type, location, status) VALUES
+(1, 'LAB-A',  'Computer Lab A',    30,  'computer_lab', 'Main building, 2nd floor', 'available'),
+(2, 'LAB-B',  'Computer Lab B',    30,  'computer_lab', 'Main building, 2nd floor', 'available'),
+(3, 'B2',     'Room B2',           40,  'classroom',    'Block B, ground floor',    'available'),
+(4, 'HALL-1', 'Main Lecture Hall', 120, 'lecture_hall', 'Main building, 1st floor', 'available'),
+(5, 'ONLINE', 'Online (Zoom)',     200, 'online',       'https://zoom.us',          'available');
+
+INSERT INTO timetable_slots (batch_id, teacher_id, classroom_id, day_of_week, start_time, end_time, effective_from, created_by_coordinator_id) VALUES
+(1, 4,  1, 1, '09:00:00', '11:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 20 DAY), 8),
+(1, 14, 1, 3, '09:00:00', '11:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 20 DAY), 8),
+(2, 5,  3, 2, '13:00:00', '15:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 20 DAY), 8),
+(2, 5,  3, 4, '13:00:00', '15:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 20 DAY), 8),
+(3, 14, 2, 6, '09:00:00', '12:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 15 DAY), 8),
+(4, 15, 1, 2, '09:00:00', '11:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 10 DAY), 9),
+(4, 4,  1, 5, '14:00:00', '16:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 10 DAY), 9),
+(5, 16, 4, 6, '13:00:00', '16:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 25 DAY), 10),
+(6, 17, 5, 7, '10:00:00', '12:00:00', DATE_SUB(CURRENT_DATE, INTERVAL 5 DAY),  11);
+
+UPDATE class_sessions SET classroom_id = 1 WHERE venue = 'Lab A';
+UPDATE class_sessions SET classroom_id = 3 WHERE venue = 'Room B2';
+
+-- Enrolments (Pending = waiting for payment; payment moves them to Active)
+INSERT INTO enrollments (enrollment_id, student_id, batch_id, enrollment_date, enrollment_status) VALUES
+(5,  19, 4, DATE_SUB(CURRENT_DATE, INTERVAL 9 DAY), 'Active'),
+(6,  19, 6, DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY), 'Pending'),
+(7,  20, 3, DATE_SUB(CURRENT_DATE, INTERVAL 14 DAY), 'Active'),
+(8,  21, 5, DATE_SUB(CURRENT_DATE, INTERVAL 20 DAY), 'Active'),
+(9,  22, 4, DATE_SUB(CURRENT_DATE, INTERVAL 9 DAY), 'Active'),
+(10, 22, 2, DATE_SUB(CURRENT_DATE, INTERVAL 12 DAY), 'Active'),
+(11, 23, 3, DATE_SUB(CURRENT_DATE, INTERVAL 2 DAY), 'Pending'),
+(12, 24, 6, DATE_SUB(CURRENT_DATE, INTERVAL 4 DAY), 'Active'),
+(13, 25, 5, DATE_SUB(CURRENT_DATE, INTERVAL 18 DAY), 'Active'),
+(14, 1,  4, DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY), 'Pending');
+
+INSERT INTO payments (payment_id, student_id, amount, payment_method, payment_date, payment_status, receipt_no, reference_no, payment_type, gateway, gateway_txn_id, card_last4, paid_by_user_id, paid_at) VALUES
+(6,  19, 16000.00, 'card',          DATE_SUB(NOW(), INTERVAL 9 DAY),  'paid', 'LF-R-0006', 'DEMO-PY-0006',   'course', 'demo', 'DEMO-TXN-100006', '4242', 27, DATE_SUB(NOW(), INTERVAL 9 DAY)),
+(7,  20, 18000.00, 'bank_transfer', DATE_SUB(NOW(), INTERVAL 14 DAY), 'paid', 'LF-R-0007', 'BANK-WAD-0007',  'course', NULL,   NULL, NULL, 20, DATE_SUB(NOW(), INTERVAL 13 DAY)),
+(8,  21, 12500.00, 'cash',          DATE_SUB(NOW(), INTERVAL 20 DAY), 'paid', 'LF-R-0008', 'CASH-DBM-0008',  'course', NULL,   NULL, NULL, 21, DATE_SUB(NOW(), INTERVAL 20 DAY)),
+(9,  22, 16000.00, 'card',          DATE_SUB(NOW(), INTERVAL 9 DAY),  'paid', 'LF-R-0009', 'DEMO-PY-0009',   'course', 'demo', 'DEMO-TXN-100009', '1881', 26, DATE_SUB(NOW(), INTERVAL 9 DAY)),
+(10, 22, 15000.00, 'card',          DATE_SUB(NOW(), INTERVAL 12 DAY), 'paid', 'LF-R-0010', 'DEMO-DBMS-0010', 'course', 'demo', 'DEMO-TXN-100010', '1881', 26, DATE_SUB(NOW(), INTERVAL 12 DAY)),
+(11, 24, 12000.00, 'bank_transfer', DATE_SUB(NOW(), INTERVAL 4 DAY),  'paid', 'LF-R-0011', 'BANK-PEC-0011',  'course', NULL,   NULL, NULL, 24, DATE_SUB(NOW(), INTERVAL 4 DAY)),
+(12, 25, 25000.00, 'card',          DATE_SUB(NOW(), INTERVAL 18 DAY), 'paid', 'LF-R-0012', 'DEMO-DBM-0012',  'course', 'demo', 'DEMO-TXN-100012', '5100', 25, DATE_SUB(NOW(), INTERVAL 18 DAY));
+
+INSERT INTO course_payments (payment_id, enrollment_id) VALUES
+(6, 5), (7, 7), (8, 8), (9, 9), (10, 10), (11, 12), (12, 13);
+
+UPDATE payments SET paid_at = payment_date WHERE payment_status = 'paid' AND paid_at IS NULL;
+
+-- Dated classes for the new batches (used for attendance)
+INSERT INTO class_sessions (session_id, batch_id, teacher_id, class_date, start_time, end_time, venue, classroom_id, topic, status) VALUES
+(5,  4, 15, DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY), '09:00:00', '11:00:00', 'Computer Lab A', 1, 'Python Variables and Data Types', 'completed'),
+(6,  4, 15, DATE_ADD(CURRENT_DATE, INTERVAL 6 DAY), '09:00:00', '11:00:00', 'Computer Lab A', 1, 'Control Flow and Loops', 'scheduled'),
+(7,  3, 14, DATE_SUB(CURRENT_DATE, INTERVAL 2 DAY), '09:00:00', '12:00:00', 'Computer Lab B', 2, 'HTML Semantics and Forms', 'completed'),
+(8,  5, 16, DATE_SUB(CURRENT_DATE, INTERVAL 3 DAY), '13:00:00', '16:00:00', 'Main Lecture Hall', 4, 'Introduction to Management', 'completed'),
+(9,  6, 17, DATE_ADD(CURRENT_DATE, INTERVAL 1 DAY), '10:00:00', '12:00:00', 'Online (Zoom)', 5, 'Writing Effective Emails', 'scheduled'),
+(10, 1, 4,  DATE_ADD(CURRENT_DATE, INTERVAL 1 DAY), '09:00:00', '11:00:00', 'Computer Lab A', 1, 'Sessions and Cookies in PHP', 'scheduled');
+
+INSERT INTO attendance (session_id, student_id, attendance_status, marked_at) VALUES
+(5, 19, 'present', DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(5, 22, 'present', DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(7, 20, 'late',    DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(8, 21, 'present', DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(8, 25, 'absent',  DATE_SUB(NOW(), INTERVAL 3 DAY));
+
+-- Parent-teacher meetings in different workflow states
+INSERT INTO meeting_requests (parent_id, student_id, recipient_user_id, subject, reason, preferred_date, preferred_time, meeting_mode, meeting_status, confirmed_datetime, location_or_link, response_note, responded_by, responded_at) VALUES
+(6,  1,  4, 'Progress in Web Application Development', 'Would like to discuss Alice''s assignment results and next steps.', DATE_ADD(CURRENT_DATE, INTERVAL 3 DAY), '16:00:00', 'in_person', 'confirmed', CONCAT(DATE_ADD(CURRENT_DATE, INTERVAL 3 DAY), ' 16:00:00'), 'Staff room, Main building', 'See you at the staff room.', 4, NOW()),
+(6,  2,  4, 'Attendance and catching up', 'Nimal missed a class; want to discuss how he can catch up.', DATE_ADD(CURRENT_DATE, INTERVAL 5 DAY), '15:30:00', 'online', 'pending', NULL, NULL, NULL, NULL, NULL),
+(26, 22, 5, 'DBMS workload', 'Minuri is finding the SQL module difficult.', DATE_ADD(CURRENT_DATE, INTERVAL 2 DAY), '10:00:00', 'online', 'rescheduled', CONCAT(DATE_ADD(CURRENT_DATE, INTERVAL 4 DAY), ' 17:00:00'), 'https://meet.example.com/dbms-minuri', 'I teach at 10:00 - can we meet at 5 PM instead?', 5, NOW()),
+(27, 19, 9, 'Choosing the next course', 'Advice on which course Hiruni should take after Python.', DATE_ADD(CURRENT_DATE, INTERVAL 7 DAY), '11:00:00', 'in_person', 'pending', NULL, NULL, NULL, NULL, NULL);
+
+-- Emergency contacts (medical fields are encrypted by the app on the next save)
+INSERT INTO student_emergency_contacts (student_id, primary_name, primary_relationship, primary_phone, primary_alt_phone, secondary_name, secondary_relationship, secondary_phone, blood_group, family_doctor_contact, allergies, medical_conditions, updated_by_user_id) VALUES
+(1,  'Kamal Perera',   'Father', '0706667788', '0112233445', 'Nirmala Perera', 'Mother', '0779988776', 'O+', '0112581234', 'Penicillin', NULL, 6),
+(22, 'Sunethra Silva', 'Mother', '0701234516', NULL, NULL, NULL, NULL, 'A+', NULL, NULL, 'Mild asthma - carries an inhaler', 26);
+
+INSERT INTO notifications (user_id, title, message, link_url) VALUES
+(7,  'Teacher application received', 'Sanduni Herath applied to join the School of Computing.', 'admin/approvals.php'),
+(12, 'Teacher application received', 'Sanduni Herath applied to join the School of Computing.', 'admin/approvals.php'),
+(12, 'Parent link request', 'Ayesha Gamage requested to link to student LF-STU-0010.', 'admin/approvals.php'),
+(4,  'New meeting request', 'Kamal Perera requested a meeting about Nimal Silva.', 'teacher/meetings.php'),
+(1,  'Payment required', 'Your enrolment in Python Programming Fundamentals (PY-A) is pending payment.', 'student/payments.php');
 
 COMMIT;
 

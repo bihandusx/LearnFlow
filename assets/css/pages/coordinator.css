@@ -1,42 +1,14 @@
-/* =========================================
-   ACADEMIC COORDINATOR LAYOUT
-   ========================================= */
+/* ==========================================================================
+   Coordinator portal page styles (token-based; works in light and dark mode).
+   Shared layout and components live in layout.css / components.css.
+   ========================================================================== */
 
-/* Content starts closer to the topbar now that
-   the duplicated horizontal navigation is removed */
-.dashboard-main {
-    padding-top: 24px;
-}
-
-
-/* Slightly improve spacing between dashboard sections */
 .overview-cards {
     margin-bottom: 24px;
 }
 
-
-/* Keep the topbar clean and vertically balanced */
-.topbar {
-    margin-bottom: 0;
-}
-
-
-/* Coordinator brand text should remain fully visible */
-.brand-panel {
-    overflow: visible;
-}
-
-.brand-label,
-.brand-subtitle {
-    overflow: visible;
-}
-
-/* =========================================
-   ACADEMIC SCHEDULE MANAGEMENT
-   ========================================= */
-
 .schedule-section {
-    background: #ffffff;
+    background: var(--surface);
     border-radius: 18px;
     padding: 28px;
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
@@ -57,7 +29,7 @@
 
 .schedule-description {
     margin: 0;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .add-schedule-btn {
@@ -66,7 +38,7 @@
     gap: 8px;
     padding: 11px 18px;
     border-radius: 10px;
-    background: #2563eb;
+    background: var(--primary);
     color: #ffffff;
     text-decoration: none;
     font-weight: 600;
@@ -76,9 +48,6 @@
 .add-schedule-btn:hover {
     opacity: 0.9;
 }
-
-
-/* TABLE */
 
 .schedule-table-wrapper {
     width: 100%;
@@ -93,8 +62,8 @@
 .schedule-table th {
     text-align: left;
     padding: 14px;
-    background: #f8fafc;
-    color: #475569;
+    background: var(--surface-2);
+    color: var(--text-medium);
     font-size: 13px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -102,29 +71,23 @@
 
 .schedule-table td {
     padding: 15px 14px;
-    border-bottom: 1px solid #e2e8f0;
-    color: #334155;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
 }
 
 .schedule-table tbody tr:hover {
-    background: #f8fafc;
+    background: var(--surface-2);
 }
-
-
-/* STATUS */
 
 .status-badge {
     display: inline-block;
     padding: 6px 10px;
     border-radius: 20px;
-    background: #eff6ff;
-    color: #2563eb;
+    background: var(--primary-soft);
+    color: var(--primary);
     font-size: 12px;
     font-weight: 600;
 }
-
-
-/* ACTIONS */
 
 .action-buttons {
     display: flex;
@@ -143,22 +106,19 @@
 }
 
 .edit-btn {
-    background: #eff6ff;
-    color: #2563eb;
+    background: var(--primary-soft);
+    color: var(--primary);
 }
 
 .delete-btn {
-    background: #fef2f2;
-    color: #dc2626;
+    background: var(--danger-soft);
+    color: var(--danger);
 }
-
-
-/* EMPTY DATABASE */
 
 .empty-table {
     text-align: center !important;
     padding: 50px !important;
-    color: #94a3b8 !important;
+    color: var(--text-muted) !important;
 }
 
 .empty-table i {
@@ -173,7 +133,7 @@
 .simple-form-container {
     max-width: 700px;
     margin: 50px auto;
-    background: white;
+    background: var(--surface);
     padding: 30px;
     border-radius: 15px;
     box-shadow: 0 5px 20px rgba(0,0,0,0.08);
@@ -184,7 +144,7 @@
 }
 
 .simple-form-container p {
-    color: #64748b;
+    color: var(--text-muted);
     margin-bottom: 25px;
 }
 
@@ -202,7 +162,7 @@
 .simple-form-container input,
 .simple-form-container select {
     padding: 11px;
-    border: 1px solid #d1d5db;
+    border: 1px solid var(--border);
     border-radius: 8px;
 }
 
@@ -221,13 +181,13 @@
 }
 
 .form-buttons a {
-    background: #e5e7eb;
+    background: var(--surface-3);
     color: #333;
 }
 
 .form-buttons button {
     border: none;
-    background: #2563eb;
+    background: var(--primary);
     color: white;
     cursor: pointer;
 }
@@ -236,15 +196,11 @@
     color: red !important;
 }
 
-/* =========================================
-   COORDINATOR PAGE CONTENT
-   ========================================= */
-
 .page-intro-card {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    background: #ffffff;
+    background: var(--surface);
     padding: 25px 28px;
     border-radius: 16px;
     margin-bottom: 22px;
@@ -257,7 +213,7 @@
 
 .page-intro-card p {
     margin-bottom: 0;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .page-intro-icon {
@@ -267,13 +223,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #eff6ff;
-    color: #2563eb;
+    background: var(--primary-soft);
+    color: var(--primary);
     font-size: 22px;
 }
-
-
-/* SUMMARY */
 
 .course-summary-grid {
     display: grid;
@@ -283,7 +236,7 @@
 }
 
 .mini-stat-card {
-    background: #ffffff;
+    background: var(--surface);
     border-radius: 14px;
     padding: 20px;
     display: flex;
@@ -299,13 +252,13 @@
     align-items: center;
     justify-content: center;
     border-radius: 12px;
-    background: #eff6ff;
-    color: #2563eb;
+    background: var(--primary-soft);
+    color: var(--primary);
 }
 
 .mini-stat-card p {
     margin: 0 0 4px;
-    color: #64748b;
+    color: var(--text-muted);
     font-size: 13px;
 }
 
@@ -314,11 +267,8 @@
     font-size: 22px;
 }
 
-
-/* COURSE TABLE */
-
 .course-table-card {
-    background: #ffffff;
+    background: var(--surface);
     border-radius: 16px;
     padding: 25px;
     box-shadow: 0 5px 18px rgba(0, 0, 0, 0.05);
@@ -334,7 +284,7 @@
 
 .course-table-heading p {
     margin: 0;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .table-responsive {
@@ -349,19 +299,19 @@
 .coordinator-table th {
     padding: 14px;
     text-align: left;
-    background: #f8fafc;
-    color: #475569;
+    background: var(--surface-2);
+    color: var(--text-medium);
     font-size: 13px;
 }
 
 .coordinator-table td {
     padding: 15px 14px;
-    border-bottom: 1px solid #e2e8f0;
-    color: #334155;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
 }
 
 .coordinator-table tbody tr:hover {
-    background: #f8fafc;
+    background: var(--surface-2);
 }
 
 .course-status {
@@ -373,29 +323,22 @@
 }
 
 .active-status {
-    background: #ecfdf5;
-    color: #047857;
+    background: var(--success-soft);
+    color: var(--success);
 }
-
-
-/* RESPONSIVE */
 
 @media (max-width: 800px) {
-
-    .course-summary-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .page-intro-card {
-        align-items: flex-start;
-    }
-
+.course-summary-grid {
+    grid-template-columns: 1fr;
 }
 
-/*profile coordinator*/
+.page-intro-card {
+    align-items: flex-start;
+}
+}
 
 .profile-card {
-    background: #ffffff;
+    background: var(--surface);
     border-radius: 16px;
     padding: 28px;
     box-shadow: 0 5px 18px rgba(0, 0, 0, 0.05);
@@ -406,15 +349,15 @@
     align-items: center;
     gap: 18px;
     padding-bottom: 25px;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--border);
 }
 
 .profile-avatar-large {
     width: 70px;
     height: 70px;
     border-radius: 50%;
-    background: #eff6ff;
-    color: #2563eb;
+    background: var(--primary-soft);
+    color: var(--primary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -427,7 +370,7 @@
 
 .profile-header p {
     margin: 0;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .profile-details {
@@ -438,7 +381,7 @@
 }
 
 .profile-field {
-    background: #f8fafc;
+    background: var(--surface-2);
     padding: 18px;
     border-radius: 12px;
 }
@@ -447,19 +390,19 @@
     display: block;
     font-size: 12px;
     font-weight: 600;
-    color: #64748b;
+    color: var(--text-muted);
     margin-bottom: 7px;
 }
 
 .profile-field p {
     margin: 0;
-    color: #1e293b;
+    color: var(--text-strong);
 }
 
 @media (max-width: 700px) {
-    .profile-details {
-        grid-template-columns: 1fr;
-    }
+.profile-details {
+    grid-template-columns: 1fr;
+}
 }
 
 .resource-form {
@@ -468,7 +411,7 @@
     gap: 18px;
     margin: 20px 0 30px;
     padding: 22px;
-    background: #f8fafc;
+    background: var(--surface-2);
     border-radius: 12px;
 }
 
@@ -488,7 +431,7 @@
 .resource-form textarea {
     width: 100%;
     padding: 11px 12px;
-    border: 1px solid #d1d5db;
+    border: 1px solid var(--border);
     border-radius: 8px;
     font: inherit;
 }
@@ -508,12 +451,10 @@
 }
 
 @media (max-width: 768px) {
-    .resource-form {
-        grid-template-columns: 1fr;
-    }
+.resource-form {
+    grid-template-columns: 1fr;
 }
-
-/* Learning Resource Action Buttons */
+}
 
 .coordinator-table td:last-child {
     white-space: nowrap;
@@ -523,10 +464,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-
     padding: 7px 10px;
     margin-right: 6px;
-
     border-radius: 7px;
     text-decoration: none;
     font-size: 13px;
@@ -534,13 +473,13 @@
 }
 
 .edit-btn {
-    color: #2563eb;
-    background: #eff6ff;
+    color: var(--primary);
+    background: var(--primary-soft);
 }
 
 .delete-btn {
-    color: #dc2626;
-    background: #fef2f2;
+    color: var(--danger);
+    background: var(--danger-soft);
 }
 
 .action-btn i {
@@ -559,12 +498,10 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-
     width: auto;
     min-width: 70px;
     padding: 8px 10px;
     margin: 0;
-
     text-decoration: none;
     border-radius: 8px;
     font-size: 13px;
@@ -573,18 +510,14 @@
 }
 
 .resource-actions .edit-btn {
-    background: #eff6ff;
-    color: #2563eb;
+    background: var(--primary-soft);
+    color: var(--primary);
 }
 
 .resource-actions .delete-btn {
-    background: #fef2f2;
-    color: #dc2626;
+    background: var(--danger-soft);
+    color: var(--danger);
 }
-
-/* =========================================
-   SIDEBAR SECTION TITLES
-   ========================================= */
 
 .menu-section-title {
     margin: 22px 18px 8px;
@@ -594,69 +527,49 @@
     opacity: 0.55;
 }
 
-/* =========================================================
-   PROFESSIONAL COORDINATOR DASHBOARD
-========================================================= */
-
-
-/* WELCOME */
-
 .coordinator-welcome {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 30px;
-
     padding: 32px 36px;
     margin-bottom: 24px;
-
-    background: linear-gradient(135deg, #ffffff, #f4f8ff);
-
+    background: linear-gradient(135deg, var(--surface), #f4f8ff);
     border: 1px solid #dfe7f1;
     border-radius: 20px;
-
     box-shadow: 0 10px 30px rgba(30, 64, 175, 0.06);
 }
 
 .welcome-content h2 {
     margin: 6px 0 8px;
     font-size: 28px;
-    color: #102a43;
+    color: var(--text-strong);
 }
 
 .welcome-content p:last-child {
     max-width: 700px;
     margin: 0;
-    color: #64748b;
+    color: var(--text-muted);
     line-height: 1.6;
 }
 
 .welcome-icon {
     width: 72px;
     height: 72px;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     flex-shrink: 0;
-
     border-radius: 20px;
-
     background: #2458bd;
     color: white;
-
     font-size: 30px;
 }
-
-
-/* ================= OVERVIEW ================= */
 
 .dashboard-overview-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 18px;
-
     margin-bottom: 36px;
 }
 
@@ -664,58 +577,45 @@
     display: flex;
     align-items: center;
     gap: 16px;
-
     padding: 20px;
-
-    background: white;
-
+    background: var(--surface);
     border: 1px solid #e1e7ef;
     border-radius: 16px;
-
     box-shadow: 0 5px 18px rgba(15, 23, 42, 0.04);
 }
 
 .overview-icon {
     width: 48px;
     height: 48px;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     flex-shrink: 0;
-
     border-radius: 13px;
-
     background: #edf4ff;
     color: #2458bd;
-
     font-size: 19px;
 }
 
 .overview-card p {
     margin: 0 0 3px;
-    color: #64748b;
+    color: var(--text-muted);
     font-size: 13px;
     font-weight: 600;
 }
 
 .overview-card h3 {
     margin: 0;
-    color: #102a43;
+    color: var(--text-strong);
     font-size: 24px;
 }
 
 .overview-card span {
     display: block;
     margin-top: 2px;
-
-    color: #94a3b8;
+    color: var(--text-muted);
     font-size: 12px;
 }
-
-
-/* ================= FEATURE SECTIONS ================= */
 
 .dashboard-feature-section {
     margin-bottom: 38px;
@@ -725,40 +625,31 @@
     display: flex;
     align-items: center;
     gap: 12px;
-
     margin-bottom: 16px;
 }
 
 .section-heading-icon {
     width: 42px;
     height: 42px;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     border-radius: 12px;
-
     background: #edf4ff;
     color: #2458bd;
 }
 
 .feature-section-heading h2 {
     margin: 0 0 3px;
-
-    color: #102a43;
+    color: var(--text-strong);
     font-size: 19px;
 }
 
 .feature-section-heading p {
     margin: 0;
-
     color: #7b8ba1;
     font-size: 13px;
 }
-
-
-/* ================= FEATURE CARDS ================= */
 
 .professional-feature-grid {
     display: grid;
@@ -768,22 +659,15 @@
 
 .professional-feature-card {
     position: relative;
-
     display: flex;
     align-items: center;
     gap: 14px;
-
     min-height: 110px;
-
     padding: 20px;
-
-    background: #ffffff;
-
+    background: var(--surface);
     border: 1px solid #e1e7ef;
     border-radius: 16px;
-
     text-decoration: none;
-
     transition:
         transform 0.2s ease,
         box-shadow 0.2s ease,
@@ -792,60 +676,44 @@
 
 .professional-feature-card:hover {
     transform: translateY(-3px);
-
     border-color: #b9cdf5;
-
     box-shadow: 0 10px 25px rgba(37, 88, 189, 0.10);
 }
 
 .feature-icon {
     width: 48px;
     height: 48px;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     flex-shrink: 0;
-
     border-radius: 13px;
-
     background: #edf4ff;
     color: #2458bd;
-
     font-size: 19px;
 }
 
 .professional-feature-card h3 {
     margin: 0 25px 5px 0;
-
-    color: #102a43;
-
+    color: var(--text-strong);
     font-size: 15px;
     font-weight: 700;
 }
 
 .professional-feature-card p {
     margin: 0;
-
-    color: #718096;
-
+    color: var(--text-muted);
     font-size: 12.5px;
     line-height: 1.45;
 }
 
 .feature-arrow {
     position: absolute;
-
     top: 50%;
     right: 16px;
-
     transform: translateY(-50%);
-
     color: #a7b4c6;
-
     font-size: 12px;
-
     transition: 0.2s ease;
 }
 
@@ -854,89 +722,66 @@
     color: #2458bd;
 }
 
-
-/* ================= RESPONSIVE ================= */
-
 @media (max-width: 1200px) {
-
-    .dashboard-overview-grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    .professional-feature-grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
+.dashboard-overview-grid {
+    grid-template-columns: repeat(2, 1fr);
 }
 
+.professional-feature-grid {
+    grid-template-columns: repeat(2, 1fr);
+}
+}
 
 @media (max-width: 700px) {
-
-    .coordinator-welcome {
-        padding: 24px;
-    }
-
-    .welcome-icon {
-        display: none;
-    }
-
-    .dashboard-overview-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .professional-feature-grid {
-        grid-template-columns: 1fr;
-    }
-
+.coordinator-welcome {
+    padding: 24px;
 }
 
-/* =========================================
-   DASHBOARD COLORS
-========================================= */
+.welcome-icon {
+    display: none;
+}
 
-/* Welcome */
+.dashboard-overview-grid {
+    grid-template-columns: 1fr;
+}
+
+.professional-feature-grid {
+    grid-template-columns: 1fr;
+}
+}
+
 .coordinator-welcome {
-    background: linear-gradient(135deg, #ffffff, #edf4ff);
+    background: linear-gradient(135deg, var(--surface), #edf4ff);
     border: 1px solid #d8e5fa;
 }
 
 .welcome-icon {
-    background: #2563eb;
+    background: var(--primary);
     color: white;
 }
 
-
-/* ---------- TOP 4 STAT CARDS ---------- */
-
-/* Course - Blue */
 .overview-card:nth-child(1) .overview-icon {
-    background: #2563eb;
+    background: var(--primary);
     color: white;
 }
 
-/* Modules - Purple */
 .overview-card:nth-child(2) .overview-icon {
     background: #7c3aed;
     color: white;
 }
 
-/* Progress - Green */
 .overview-card:nth-child(3) .overview-icon {
     background: #0f8a72;
     color: white;
 }
 
-/* Pending - Orange */
 .overview-card:nth-child(4) .overview-icon {
-    background: #f97316;
+    background: var(--warning);
     color: white;
 }
 
-
-/* ---------- ALL FEATURE CARDS ---------- */
-
 .professional-feature-card:nth-child(1) .feature-icon {
-    background: #2563eb;
+    background: var(--primary);
     color: white;
 }
 
@@ -951,17 +796,14 @@
 }
 
 .professional-feature-card:nth-child(4) .feature-icon {
-    background: #f97316;
+    background: var(--warning);
     color: white;
 }
 
 .professional-feature-card:nth-child(5) .feature-icon {
-    background: #dc2626;
+    background: var(--danger);
     color: white;
 }
-
-
-/* ---------- CARD HOVER ---------- */
 
 .professional-feature-card {
     transition: 0.2s ease;
@@ -973,81 +815,54 @@
     box-shadow: 0 10px 25px rgba(15, 23, 42, 0.10);
 }
 
-
-/* Make icons slightly larger on hover */
-
 .professional-feature-card:hover .feature-icon {
     transform: scale(1.05);
 }
 
-
-/* Arrow becomes blue */
-
 .professional-feature-card:hover .feature-arrow {
-    color: #2563eb;
+    color: var(--primary);
 }
 
-/* =========================================================
-   COORDINATOR BUTTONS
-========================================================= */
-
-/* Main Add button */
 .btn-primary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-
     padding: 10px 16px;
-
-    background: #2563eb;
+    background: var(--primary);
     color: #ffffff;
-
     border: none;
     border-radius: 9px;
-
     font-family: inherit;
     font-size: 14px;
     font-weight: 600;
-
     text-decoration: none;
     cursor: pointer;
-
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.16);
-
     transition: all 0.2s ease;
 }
 
 .btn-primary:hover {
-    background: #1d4ed8;
+    background: var(--primary);
     transform: translateY(-1px);
-
     box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
 }
 
-
-/* View / Review button */
 .btn-secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-
     padding: 8px 13px;
-
     background: #eef4ff;
     color: #2458bd;
-
     border: 1px solid #d6e3fa;
     border-radius: 8px;
-
     font-family: inherit;
     font-size: 13px;
     font-weight: 600;
-
     text-decoration: none;
     cursor: pointer;
-
     transition: all 0.2s ease;
 }
 
@@ -1057,8 +872,6 @@
     transform: translateY(-1px);
 }
 
-
-/* Icons inside buttons */
 .btn-primary i,
 .btn-secondary i {
     font-size: 13px;

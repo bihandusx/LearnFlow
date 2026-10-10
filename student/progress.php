@@ -7,7 +7,6 @@ if (!isset($_SESSION['user_id'], $_SESSION['role']) || $_SESSION['role'] !== 'St
     exit();
 }
 $studentId = (int)$_SESSION['user_id'];
-function e($value): string { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
 function clampPercent($value): float { return max(0, min(100, round((float)$value, 1))); }
 
 /* One progress row per active/completed enrollment */
@@ -86,5 +85,4 @@ require '../includes/layout_top.php';
 </div>
 <?php endif; ?>
 </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

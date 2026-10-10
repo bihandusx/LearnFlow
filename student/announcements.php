@@ -42,10 +42,6 @@ if (!in_array($selectedScope, $allowedScopes, true)) {
 |--------------------------------------------------------------------------
 */
 
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
 function announcementDate(?string $date): string
 {
@@ -509,5 +505,4 @@ require '../includes/layout_top.php';
                 <?php endif; ?>
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

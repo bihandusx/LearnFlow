@@ -19,10 +19,6 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
 function safeStoredSubmissionPath(string $storedPath): ?string
 {
@@ -326,5 +322,4 @@ require '../includes/layout_top.php';
                     <?php endif; ?>
                 <?php endif; ?>
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

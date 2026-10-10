@@ -1,0 +1,2 @@
+# Logs and private files must never be served over HTTP.
+Require all denied

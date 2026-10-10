@@ -37,19 +37,7 @@ if (empty($_SESSION['csrf_token'])) {
 |--------------------------------------------------------------------------
 */
 
-function e($value): string
-{
-    return htmlspecialchars(
-        (string) $value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
-}
 
-function money($amount): string
-{
-    return number_format((float) $amount, 2);
-}
 
 function prettyStatus(string $status): string
 {
@@ -1288,7 +1276,7 @@ require '../includes/layout_top.php';
 
                                         LKR
                                         <?php
-                                        echo money(
+                                        echo amount(
                                             $tute['price']
                                         );
                                         ?>
@@ -1531,5 +1519,4 @@ require '../includes/layout_top.php';
 
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

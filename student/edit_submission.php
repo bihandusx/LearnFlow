@@ -19,10 +19,6 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
 function canonicalSubmissionPath(string $storedPath): ?string
 {
@@ -231,5 +227,4 @@ require '../includes/layout_top.php';
                     <div class="form-actions"><a href="assignment_details.php?id=<?= $assignmentId ?>" class="secondary-btn">Cancel</a><button type="submit" name="update_submission" class="primary-btn"><i class="fas fa-floppy-disk"></i>Save Changes</button></div>
                 </form>
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

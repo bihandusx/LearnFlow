@@ -11,10 +11,6 @@ if (
 }
 
 $studentId = (int) $_SESSION['user_id'];
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
 function prettyType(string $type, ?string $materialType = null): string
 {
@@ -503,5 +499,4 @@ require '../includes/layout_top.php';
                     <p>Watch approved recorded lessons provided by your teachers.</p>
                 </a>
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

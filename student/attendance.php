@@ -7,7 +7,6 @@ if (!isset($_SESSION['user_id'], $_SESSION['role']) || $_SESSION['role'] !== 'St
     exit();
 }
 $studentId = (int)$_SESSION['user_id'];
-function e($value): string { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
 
 /* Course filter options */
 $stmt = $conn->prepare("\n    SELECT DISTINCT c.course_id, c.course_name\n    FROM enrollments e\n    JOIN batches b ON b.batch_id = e.batch_id\n    JOIN courses c ON c.course_id = b.course_id\n    WHERE e.student_id = ?\n      AND e.enrollment_status IN ('Active','Completed')\n    ORDER BY c.course_name\n");
@@ -98,5 +97,4 @@ require '../includes/layout_top.php';
 </tbody></table></div>
 <?php endif; ?>
 </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

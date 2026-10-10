@@ -1,639 +1,125 @@
 <?php
+/**
+ * Sign in (all roles).
+ *
+ * Users only enter their email and password. The role is read from the
+ * database (Auth::attempt) and the user is sent to their own portal, so a
+ * student can never "choose" to open the admin area.
+ */
+require_once __DIR__ . '/../includes/core/bootstrap.php';
 
-session_start();
+if (Auth::check()) {
+    redirect(Auth::homeFor(Auth::role()));
+}
 
-require_once "../config/db.php";
+$email = '';
+$error = '';
 
-$error = "";
+if (is_post()) {
+    $email = strtolower(input('email'));
+    $password = (string) ($_POST['password'] ?? '');
 
-
-/*
-|--------------------------------------------------------------------------
-| AUTOMATIC PROJECT BASE URL
-|--------------------------------------------------------------------------
-|
-| Example:
-|
-| /LearnFlow/auth/login.php
-|
-| becomes:
-|
-| /LearnFlow
-|
-| This also works if the project folder is renamed or nested.
-|
-*/
-
-$baseUrl = rtrim(
-    dirname(dirname($_SERVER['SCRIPT_NAME'])),
-    '/\\'
-);
-
-
-/*
-|--------------------------------------------------------------------------
-| PROCESS LOGIN
-|--------------------------------------------------------------------------
-*/
-
-if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["login"])) {
-
-    $email = trim($_POST["email"] ?? "");
-    $password = $_POST["password"] ?? "";
-    $role = $_POST["role"] ?? "";
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | VALID ROLES
-    |--------------------------------------------------------------------------
-    */
-
-    $allowedRoles = [
-        "Student",
-        "Teacher",
-        "Parent",
-        "Admin",
-        "AcademicCoordinator"
-    ];
-
-
-    if ($email === "") {
-
-        $error = "Email address is required.";
-
+    if ($email === '' || $password === '') {
+        $error = 'Please enter your email address and password.';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-
-        $error = "Please enter a valid email address.";
-
-    } elseif ($password === "") {
-
-        $error = "Password is required.";
-
-    } elseif (!in_array($role, $allowedRoles, true)) {
-
-        $error = "Please select a valid role.";
-
+        $error = 'Please enter a valid email address.';
     } else {
-
-        try {
-
-            /*
-            |--------------------------------------------------------------------------
-            | FIND USER
-            |--------------------------------------------------------------------------
-            */
-
-            $stmt = $conn->prepare("
-                SELECT
-                    user_id,
-                    fullname,
-                    email,
-                    password,
-                    status,
-                    role
-                FROM user_accounts
-                WHERE email = ?
-                  AND role = ?
-                LIMIT 1
-            ");
-
-            $stmt->bind_param(
-                "ss",
-                $email,
-                $role
-            );
-
-            $stmt->execute();
-
-            $result = $stmt->get_result();
-
-
-            /*
-            |--------------------------------------------------------------------------
-            | USER FOUND
-            |--------------------------------------------------------------------------
-            */
-
-            if ($result->num_rows === 1) {
-
-                $user = $result->fetch_assoc();
-
-
-                /*
-                |--------------------------------------------------------------------------
-                | ACCOUNT STATUS CHECK
-                |--------------------------------------------------------------------------
-                */
-
-                if ($user["status"] !== "active") {
-
-                    if ($user["status"] === "pending") {
-
-                        $error =
-                            "Your account is pending approval.";
-
-                    } elseif ($user["status"] === "suspended") {
-
-                        $error =
-                            "Your account has been suspended.";
-
-                    } else {
-
-                        $error =
-                            "Your account is not active.";
-                    }
-
-                }
-
-                /*
-                |--------------------------------------------------------------------------
-                | PASSWORD CHECK
-                |--------------------------------------------------------------------------
-                */
-
-                elseif (
-                    password_verify(
-                        $password,
-                        $user["password"]
-                    )
-                ) {
-
-                    /*
-                    |--------------------------------------------------------------------------
-                    | LOGIN SUCCESSFUL
-                    |--------------------------------------------------------------------------
-                    */
-
-                    session_regenerate_id(true);
-
-                    $_SESSION["user_id"] =
-                        (int) $user["user_id"];
-
-                    $_SESSION["name"] =
-                        $user["fullname"];
-
-                    $_SESSION["email"] =
-                        $user["email"];
-
-                    $_SESSION["role"] =
-                        $user["role"];
-
-
-                    /*
-                    |--------------------------------------------------------------------------
-                    | ROLE DASHBOARDS
-                    |--------------------------------------------------------------------------
-                    */
-
-                    $destinations = [
-
-                        "Student" =>
-                            $baseUrl .
-                            "/student/dashboard.php",
-
-                        "Teacher" =>
-                            $baseUrl .
-                            "/teacher/dashboard.php",
-
-                        "Parent" =>
-                            $baseUrl .
-                            "/parent/dashboard.php",
-
-                        "Admin" =>
-                            $baseUrl .
-                            "/admin/dashboard.php",
-
-                        "AcademicCoordinator" =>
-                            $baseUrl .
-                            "/coordinator/dashboard.php"
-                    ];
-
-
-                    /*
-                    |--------------------------------------------------------------------------
-                    | REDIRECT
-                    |--------------------------------------------------------------------------
-                    */
-
-                    header(
-                        "Location: " .
-                        $destinations[$user["role"]]
-                    );
-
-                    exit();
-
-                } else {
-
-                    $error =
-                        "Incorrect email, password, or role.";
-                }
-
-            } else {
-
-                $error =
-                    "Incorrect email, password, or role.";
+        $result = Auth::attempt($conn, $email, $password);
+        if ($result['ok']) {
+            $role = $result['user']['role'];
+            if (!empty($_SESSION['must_change_password'])) {
+                redirect(Auth::changePasswordPathFor($role));
             }
-
-
-            $stmt->close();
-
-        } catch (mysqli_sql_exception $e) {
-
-            $error =
-                "Login failed because of a database error.";
+            Flash::success('Welcome back, ' . $result['user']['fullname'] . '!');
+            redirect(Auth::intendedUrl($role));
         }
+        $error = $result['error'];
     }
 }
 
+$showDemo = config('env') !== 'production';
+$demoAccounts = [
+    ['Super Admin', 'admin@learnflow.demo'],
+    ['Registrar', 'registrar@learnflow.demo'],
+    ['Finance Officer', 'finance@learnflow.demo'],
+    ['Coordinator', 'coordinator@learnflow.demo'],
+    ['Teacher', 'saman.perera@learnflow.demo'],
+    ['Student', 'alice.perera@learnflow.demo'],
+    ['Parent', 'kamal.perera@learnflow.demo'],
+];
+
+$pageTitle = 'Sign in';
+require __DIR__ . '/../includes/partials/auth_layout_top.php';
 ?>
-
-
-<!DOCTYPE html>
-
-<html lang="en">
-
-<head>
-
-    <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
-
-    <title>
-        Login | LearnFlow
-    </title>
-
-
-    <link
-        rel="stylesheet"
-        href="../assets/css/login.css"
-    >
-
-
-    <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
-    >
-
-
-    <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
-        rel="stylesheet"
-    >
-
-</head>
-
-
-<body>
-
-
-<div class="login-container">
-
-
-    <!-- =====================================================
-         LEFT SIDE
-         ===================================================== -->
-
-    <div class="hero-section">
-
-
-        <div class="brand">
-
-            <i class="fa-solid fa-graduation-cap"></i>
-
-            <span>
-                LEARNFLOW LMS
-            </span>
-
-        </div>
-
-
-        <div class="hero-content">
-
-
-            <h1 class="hero-title">
-
-                Unlock Your Academic Potential.
-
-            </h1>
-
-
-            <p class="hero-description">
-
-                Access your personalized learning path,
-                study materials and academic resources.
-
-            </p>
-
-
-            <ul class="features-list">
-
-
-                <li class="feature-item">
-
-                    <div class="feature-icon">
-
-                        <i class="fa-solid fa-shield"></i>
-
-                    </div>
-
-                    <span>
-                        Secure Institutional Access
-                    </span>
-
-                </li>
-
-
-                <li class="feature-item">
-
-                    <div class="feature-icon">
-
-                        <i class="fa-solid fa-book-open"></i>
-
-                    </div>
-
-                    <span>
-                        Learning Resources
-                    </span>
-
-                </li>
-
-
-                <li class="feature-item">
-
-                    <div class="feature-icon">
-
-                        <i class="fa-solid fa-circle-check"></i>
-
-                    </div>
-
-                    <span>
-                        Complete LMS Experience
-                    </span>
-
-                </li>
-
-
-            </ul>
-
-
-        </div>
-
-
-    </div>
-
-
-
-    <!-- =====================================================
-         LOGIN FORM
-         ===================================================== -->
-
-    <div class="form-section">
-
-
-        <div class="form-wrapper">
-
-
-            <div class="form-header">
-
-                <h2>
-                    Welcome Back
-                </h2>
-
-                <p>
-                    Please enter your credentials
-                    to access your dashboard.
-                </p>
-
-            </div>
-
-
-
-            <?php if ($error !== ""): ?>
-
-
-                <p
-                    style="
-                        color:#b91c1c;
-                        text-align:center;
-                        margin-bottom:15px;
-                    "
-                >
-
-                    <i class="fa-solid fa-circle-exclamation"></i>
-
-                    <?php
-                    echo htmlspecialchars($error);
-                    ?>
-
-                </p>
-
-
-            <?php endif; ?>
-
-
-
-            <form
-                method="POST"
-                action="login.php"
-            >
-
-
-                <!-- ROLE -->
-
-                <div class="role-selector">
-
-
-                    <label class="role-btn">
-
-                        <input
-                            type="radio"
-                            name="role"
-                            value="Student"
-                            checked
-                        >
-
-                        STUDENT
-
-                    </label>
-
-
-                    <label class="role-btn">
-
-                        <input
-                            type="radio"
-                            name="role"
-                            value="Teacher"
-                        >
-
-                        TEACHER
-
-                    </label>
-
-
-                    <label class="role-btn">
-
-                        <input
-                            type="radio"
-                            name="role"
-                            value="Parent"
-                        >
-
-                        PARENT
-
-                    </label>
-
-
-                    <label class="role-btn">
-
-                        <input
-                            type="radio"
-                            name="role"
-                            value="Admin"
-                        >
-
-                        ADMIN
-
-                    </label>
-
-
-                    <label class="role-btn">
-
-                        <input
-                            type="radio"
-                            name="role"
-                            value="AcademicCoordinator"
-                        >
-
-                        COORDINATOR
-
-                    </label>
-
-
-                </div>
-
-
-
-                <!-- EMAIL -->
-
-                <div class="form-group">
-
-
-                    <label for="email">
-
-                        Email Address
-
-                    </label>
-
-
-                    <div class="input-wrapper">
-
-
-                        <i class="fa-solid fa-envelope input-icon"></i>
-
-
-                        <input
-                            type="email"
-                            id="email"
-                            name="email"
-                            class="form-input"
-                            placeholder="Enter your email"
-                            required
-                        >
-
-
-                    </div>
-
-
-                </div>
-
-
-
-                <!-- PASSWORD -->
-
-                <div class="form-group">
-
-
-                    <label for="password">
-
-                        Password
-
-                    </label>
-
-
-                    <div class="input-wrapper">
-
-
-                        <i class="fa-solid fa-lock input-icon"></i>
-
-
-                        <input
-                            type="password"
-                            id="password"
-                            name="password"
-                            class="form-input"
-                            placeholder="Enter your password"
-                            required
-                        >
-
-
-                    </div>
-
-
-                </div>
-
-
-
-                <!-- LOGIN BUTTON -->
-
-                <button
-                    class="btn-submit"
-                    type="submit"
-                    name="login"
-                >
-
-                    Login
-
-                    <i class="fa-solid fa-arrow-right"></i>
-
-                </button>
-
-
-            </form>
-
-
-
-            <div class="divider">
-
-                <span>
-                    DON'T HAVE AN ACCOUNT?
-                </span>
-
-            </div>
-
-
-            <a
-                href="registration.php"
-                class="btn-secondary"
-            >
-
-                Create Account
-
-            </a>
-
-
-        </div>
-
-
-    </div>
-
-
+<div class="auth-header">
+    <h1>Welcome back</h1>
+    <p>Sign in with your institute email. You will be taken to your own portal automatically.</p>
 </div>
 
+<?php if ($error !== ''): ?>
+    <div class="alert alert-danger" role="alert">
+        <i class="fa-solid fa-circle-exclamation"></i>
+        <div><?= e($error) ?></div>
+    </div>
+<?php endif; ?>
 
-</body>
+<form method="post" class="auth-form" novalidate>
+    <?= Csrf::field() ?>
 
-</html>
+    <div class="form-field">
+        <label for="email">Email address</label>
+        <div class="input-icon">
+            <i class="fa-solid fa-envelope"></i>
+            <input type="email" id="email" name="email" class="form-control" value="<?= e($email) ?>"
+                   placeholder="you@learnflow.demo" autocomplete="username" required autofocus>
+        </div>
+    </div>
+
+    <div class="form-field">
+        <label for="password">Password</label>
+        <div class="input-icon password-field">
+            <i class="fa-solid fa-lock"></i>
+            <input type="password" id="password" name="password" class="form-control"
+                   placeholder="Enter your password" autocomplete="current-password" required>
+            <button type="button" class="password-toggle" data-password-toggle aria-label="Show password">
+                <i class="fa-solid fa-eye"></i>
+            </button>
+        </div>
+    </div>
+
+    <div class="auth-row">
+        <span class="text-muted">Sessions end after 30 minutes of inactivity.</span>
+        <a href="<?= e(url('auth/forgot_password.php')) ?>">Forgot password?</a>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-lg btn-block">
+        <i class="fa-solid fa-right-to-bracket"></i> Sign in
+    </button>
+</form>
+
+<p class="auth-footer">
+    New to LearnFlow? <a href="<?= e(url('auth/registration.php')) ?>">Create an account</a>
+</p>
+
+<?php if ($showDemo): ?>
+    <details class="demo-accounts">
+        <summary><i class="fa-solid fa-flask"></i> Demo accounts (password: Password@123)</summary>
+        <div class="demo-accounts-list">
+            <?php foreach ($demoAccounts as [$label, $demoEmail]): ?>
+                <button type="button" class="demo-account" data-demo-email="<?= e($demoEmail) ?>">
+                    <span><?= e($label) ?></span><span><?= e($demoEmail) ?></span>
+                </button>
+            <?php endforeach; ?>
+        </div>
+    </details>
+    <script>
+        document.querySelectorAll('[data-demo-email]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                document.getElementById('email').value = btn.getAttribute('data-demo-email');
+                document.getElementById('password').value = 'Password@123';
+                document.getElementById('password').focus();
+            });
+        });
+    </script>
+<?php endif; ?>
+<?php require __DIR__ . '/../includes/partials/auth_layout_bottom.php'; ?>

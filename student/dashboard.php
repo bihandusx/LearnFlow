@@ -25,14 +25,6 @@ $studentId = (int) $_SESSION['user_id'];
 |--------------------------------------------------------------------------
 */
 
-function e($value): string
-{
-    return htmlspecialchars(
-        (string) $value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
-}
 
 function shortText(?string $text, int $length = 120): string
 {
@@ -2200,5 +2192,4 @@ require '../includes/layout_top.php';
 
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

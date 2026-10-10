@@ -37,19 +37,7 @@ if (empty($_SESSION['csrf_token'])) {
 |--------------------------------------------------------------------------
 */
 
-function e($value): string
-{
-    return htmlspecialchars(
-        (string) $value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
-}
 
-function money($amount): string
-{
-    return number_format((float) $amount, 2);
-}
 
 function prettyStatus(string $status): string
 {
@@ -308,7 +296,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                             throw new RuntimeException(
                                 'The payment amount cannot exceed the outstanding balance of LKR ' .
-                                money($outstanding) .
+                                amount($outstanding) .
                                 '.'
                             );
                         }
@@ -1301,7 +1289,7 @@ require '../includes/layout_top.php';
                         <h3 class="payment-total-value">
 
                             LKR
-                            <?php echo money($totalSpent); ?>
+                            <?php echo amount($totalSpent); ?>
 
                         </h3>
 
@@ -1447,7 +1435,7 @@ require '../includes/layout_top.php';
 
                             LKR
                             <?php
-                            echo money(
+                            echo amount(
                                 $selectedPurchase['amount']
                             );
                             ?>
@@ -1756,7 +1744,7 @@ require '../includes/layout_top.php';
                                     </strong>
 
                                     LKR
-                                    <?php echo money($fee); ?>
+                                    <?php echo amount($fee); ?>
 
                                 </p>
 
@@ -1768,7 +1756,7 @@ require '../includes/layout_top.php';
                                     </strong>
 
                                     LKR
-                                    <?php echo money($paid); ?>
+                                    <?php echo amount($paid); ?>
 
                                 </p>
 
@@ -1780,7 +1768,7 @@ require '../includes/layout_top.php';
                                     </strong>
 
                                     LKR
-                                    <?php echo money($outstanding); ?>
+                                    <?php echo amount($outstanding); ?>
 
                                 </p>
 
@@ -1794,7 +1782,7 @@ require '../includes/layout_top.php';
                                         </strong>
 
                                         LKR
-                                        <?php echo money($pending); ?>
+                                        <?php echo amount($pending); ?>
 
                                     </p>
 
@@ -2107,7 +2095,7 @@ require '../includes/layout_top.php';
 
                                     LKR
                                     <?php
-                                    echo money(
+                                    echo amount(
                                         $purchase['amount']
                                     );
                                     ?>
@@ -2363,7 +2351,7 @@ require '../includes/layout_top.php';
 
                                     LKR
                                     <?php
-                                    echo money(
+                                    echo amount(
                                         $payment['amount']
                                     );
                                     ?>
@@ -2500,5 +2488,4 @@ require '../includes/layout_top.php';
 
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

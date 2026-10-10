@@ -825,5 +825,4 @@ require '../includes/layout_top.php';
 
 
         </section>
-<script src="../assets/js/parent.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

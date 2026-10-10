@@ -23,19 +23,7 @@ $studentId = (int) $_SESSION['user_id'];
 |--------------------------------------------------------------------------
 */
 
-function e($value): string
-{
-    return htmlspecialchars(
-        (string) $value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
-}
 
-function money($amount): string
-{
-    return number_format((float) $amount, 2);
-}
 
 function prettyStatus(string $status): string
 {
@@ -280,7 +268,7 @@ if (
         . '<tr><td class="label">Payment Date</td><td>' . e($selectedReceipt['payment_date']) . '</td></tr>'
         . '<tr><td class="label">Status</td><td>' . e(prettyStatus((string) $selectedReceipt['payment_status'])) . '</td></tr>'
         . '</table>'
-        . '<p class="total">Amount Paid: LKR ' . money($selectedReceipt['amount']) . '</p>'
+        . '<p class="total">Amount Paid: LKR ' . amount($selectedReceipt['amount']) . '</p>'
         . '</div></body></html>';
 
     exit();
@@ -355,7 +343,7 @@ require '../includes/layout_top.php';
                         <h3 class="receipt-total-value">
 
                             LKR
-                            <?php echo money($totalPaid); ?>
+                            <?php echo amount($totalPaid); ?>
 
                         </h3>
 
@@ -683,7 +671,7 @@ require '../includes/layout_top.php';
 
                                 LKR
                                 <?php
-                                echo money(
+                                echo amount(
                                     $selectedReceipt[
                                         'amount'
                                     ]
@@ -860,7 +848,7 @@ require '../includes/layout_top.php';
 
                                     LKR
                                     <?php
-                                    echo money(
+                                    echo amount(
                                         $receipt['amount']
                                     );
                                     ?>
@@ -959,5 +947,4 @@ require '../includes/layout_top.php';
 
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

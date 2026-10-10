@@ -17,10 +17,6 @@ $studentId = (int) $_SESSION['user_id'];
 /* =========================================================
    HELPERS
    ========================================================= */
-function e($value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
 
 function prettyStatus(string $status): string
 {
@@ -502,5 +498,4 @@ require '../includes/layout_top.php';
                 <?php endif; ?>
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

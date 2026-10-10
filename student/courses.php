@@ -890,23 +890,8 @@ $enrolledCourseCount =
 |--------------------------------------------------------------------------
 */
 
-function e(string $value): string
-{
-    return htmlspecialchars(
-        $value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
-}
 
 
-function money($amount): string
-{
-    return number_format(
-        (float) $amount,
-        2
-    );
-}
 $pageTitle = 'My Courses';
 $activeNav = 'courses.php';
 require '../includes/layout_top.php';
@@ -1619,7 +1604,7 @@ require '../includes/layout_top.php';
                                     LKR
 
                                     <?php
-                                    echo money(
+                                    echo amount(
                                         $course[
                                             'course_fee'
                                         ]
@@ -1696,5 +1681,4 @@ require '../includes/layout_top.php';
 
 
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

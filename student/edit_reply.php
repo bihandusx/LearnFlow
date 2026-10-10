@@ -8,7 +8,6 @@ if (!isset($_SESSION['user_id'], $_SESSION['role']) || $_SESSION['role'] !== 'St
 $userId = (int)$_SESSION['user_id'];
 $replyId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 if ($replyId <= 0) { header("Location: discussions.php"); exit(); }
-function e($value): string { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
 if (empty($_SESSION['csrf_token'])) { $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); }
 $errorMessage = '';
 
@@ -88,5 +87,4 @@ require '../includes/layout_top.php';
                     <div class="form-actions"><a href="discussion_details.php?id=<?php echo $forumId; ?>" class="secondary-btn">Cancel</a><button type="submit" name="update_reply" class="primary-btn"><i class="fas fa-floppy-disk"></i> Save Reply</button></div>
                 </form>
             </section>
-<script src="../assets/js/student.js"></script>
 <?php require '../includes/layout_bottom.php'; ?>

@@ -1,38 +1,23 @@
 <?php
 /**
- * Include this at the very top of every parent page (before any output).
- * Provides: $conn, $userName, $portalLabel, $portalIcon, $navItems, $assetPath.
- * Redirects to login if the visitor isn't a logged-in Parent.
+ * Include at the very top of every parent page, before any output.
+ *
+ * Loads the shared core, allows only signed-in Parents, prepares the layout
+ * variables and resolves the children linked to this parent:
+ *   $parentId       - the logged-in parent's user id
+ *   $children       - all linked children (for the top-bar switcher)
+ *   $activeChild    - the child currently being viewed (or null)
+ *   $activeChildId  - its student_id (or 0 when no child is linked yet)
  */
+require_once __DIR__ . '/../../includes/core/bootstrap.php';
 
-session_start();
+Auth::requireRole('Parent');
 
-require_once __DIR__ . '/../../config/db.php';
+extract(Portal::context('Parent'));
 
-if (!isset($_SESSION['user_id']) || !isset($_SESSION['role']) || $_SESSION['role'] !== 'Parent') {
-    header("Location: ../auth/login.php");
-    exit();
-}
+$parentId = (int) Auth::id();
+ParentRepository::ensureParentRow($conn, $parentId);
 
-$userName    = $_SESSION['name'];
-$portalLabel = 'Parent Portal';
-$portalIcon  = 'user-friends';
-$assetPath   = '../assets/';
-$extraCss    = 'parent-extra.css';
-
-$navItems = array(
-    array('href' => 'dashboard.php',           'icon' => 'tachometer-alt', 'label' => 'Dashboard'),
-    array('href' => 'courses.php',              'icon' => 'book-open',      'label' => 'Courses'),
-    array('href' => 'progress.php',             'icon' => 'chart-line',     'label' => 'Progress'),
-    array('href' => 'results.php',              'icon' => 'file-signature', 'label' => 'Results'),
-    array('href' => 'attendance.php',           'icon' => 'calendar-check', 'label' => 'Attendance'),
-    array('href' => 'assignments.php',          'icon' => 'file-alt',       'label' => 'Assignments'),
-    array('href' => 'announcements.php',        'icon' => 'bullhorn',       'label' => 'Announcements'),
-    array('href' => 'meetings.php',              'icon' => 'handshake',      'label' => 'Meetings'),
-    array('href' => 'payments.php',              'icon' => 'credit-card',    'label' => 'Payments'),
-    array('href' => 'receipts.php',              'icon' => 'receipt',        'label' => 'Receipts'),
-    array('href' => 'emergency-contact.php',     'icon' => 'phone-alt',      'label' => 'Emergency Contact'),
-    array('href' => 'contact.php',               'icon' => 'envelope',       'label' => 'Contact'),
-    array('href' => 'profile.php',               'icon' => 'user',           'label' => 'Profile'),
-    array('href' => '../auth/logout.php',        'icon' => 'sign-out-alt',   'label' => 'Logout'),
-);
+$children      = ParentRepository::children($conn, $parentId);
+$activeChild   = ParentRepository::activeChild($conn, $parentId, $children);
+$activeChildId = $activeChild ? (int) $activeChild['student_id'] : 0;
