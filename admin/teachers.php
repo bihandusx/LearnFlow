@@ -1,0 +1,61 @@
+<?php
+require_once 'includes/bootstrap.php';
+
+$pageTitle = 'Teachers';
+$activeNav = 'teachers.php';
+
+$teachers = array();
+$result = $conn->query("SELECT user_id, fullname, email FROM user_accounts WHERE role = 'Teacher' ORDER BY fullname ASC");
+if ($result) {
+    while ($row = $result->fetch_assoc()) {
+        $teachers[] = $row;
+    }
+}
+
+require '../includes/layout_top.php';
+?>
+<section class="page-header">
+    <div>
+        <p class="card-label">Teacher accounts</p>
+        <h2>Manage teachers on the platform.</h2>
+    </div>
+    <div class="page-actions">
+        <a href="add_teacher.php" class="btn btn-primary"><i class="fas fa-plus"></i> Add Teacher</a>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-header">
+        <p class="card-label">All teachers</p>
+        <h3><?php echo count($teachers); ?> registered</h3>
+    </div>
+
+    <?php if (empty($teachers)): ?>
+        <p class="empty-state">No teachers yet — add your first one above.</p>
+    <?php else: ?>
+        <div class="table-card">
+            <table class="table">
+                <thead>
+                    <tr><th>Name</th><th>Email</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($teachers as $t): ?>
+                        <tr>
+                            <td><strong><?php echo htmlspecialchars($t['fullname']); ?></strong></td>
+                            <td><?php echo htmlspecialchars($t['email']); ?></td>
+                            <td>
+                                <div class="action-group">
+                                    <form method="POST" action="delete_teacher.php" onsubmit="return confirm('Remove this teacher account?');">
+                                        <input type="hidden" name="id" value="<?php echo (int) $t['user_id']; ?>">
+                                        <button class="btn btn-secondary" type="submit">Delete</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
+<?php require '../includes/layout_bottom.php'; ?>
