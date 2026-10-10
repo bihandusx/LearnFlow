@@ -37,7 +37,7 @@ if (is_post()) {
             Flash::success('Parent link request ' . $decision . '.');
         }
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
     } catch (Throwable $e) {
         Flash::error(Db::friendlyError($e));
     }

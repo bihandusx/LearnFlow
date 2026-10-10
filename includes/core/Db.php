@@ -87,6 +87,20 @@ final class Db
     }
 
     /**
+     * Message to show the user for any caught exception: business-rule
+     * RuntimeExceptions thrown by repositories are shown as they are, while
+     * database errors (mysqli_sql_exception is also a RuntimeException) and
+     * anything else go through friendlyError() so SQL details never leak.
+     */
+    public static function userMessage(Throwable $e, string $fallback = 'The operation could not be completed.'): string
+    {
+        if ($e instanceof RuntimeException && !$e instanceof mysqli_sql_exception) {
+            return $e->getMessage();
+        }
+        return self::friendlyError($e, $fallback);
+    }
+
+    /**
      * Friendly text for errors raised by the schema's business-rule triggers
      * (SIGNAL SQLSTATE '45000' ... MESSAGE_TEXT), otherwise a generic message.
      */

@@ -51,7 +51,7 @@ if (is_post() && isset($_POST['purchase_tute'])) {
         }
         redirect(url('payments/checkout.php', ['type' => 'tute', 'id' => $purchaseId]));
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
     } catch (Throwable $e) {
         Flash::error(Db::friendlyError($e, 'The purchase could not be completed. Please try again.'));
     }

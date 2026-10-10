@@ -70,7 +70,7 @@ if (is_post()) {
         Flash::error(Db::friendlyError($e));
         redirect('admin/classrooms.php');
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
         redirect('admin/classrooms.php');
     }
 }

@@ -19,7 +19,7 @@ if (is_post()) {
         $labels = ['confirm' => 'Meeting confirmed.', 'reschedule' => 'New time proposed to the parent.', 'decline' => 'Request declined.', 'complete' => 'Meeting marked as completed.'];
         Flash::success($labels[input('action')] ?? 'Saved.');
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
     }
     redirect(Portal::currentPath() . '?filter=' . urlencode(input('filter', 'open')));
 }

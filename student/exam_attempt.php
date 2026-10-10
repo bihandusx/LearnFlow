@@ -101,7 +101,7 @@ if (is_post() && isset($_POST['start_exam'])) {
                 Db::insert($conn, "INSERT INTO assessment_attempts (assessment_id, student_id, attempt_number, attempt_status) VALUES (?, ?, ?, 'in_progress')", [$examId, $studentId, $next]);
             });
         } catch (RuntimeException $e) {
-            Flash::error($e->getMessage());
+            Flash::error(Db::userMessage($e));
         } catch (Throwable $e) {
             Flash::error(Db::friendlyError($e, 'The exam attempt could not be started.'));
         }
@@ -164,7 +164,7 @@ if (is_post() && isset($_POST['submit_exam'])) {
             });
             Flash::success($manual ? 'Exam submitted. Written answers are awaiting teacher grading.' : 'Exam submitted and graded.');
         } catch (RuntimeException $e) {
-            Flash::error($e->getMessage());
+            Flash::error(Db::userMessage($e));
         } catch (Throwable $e) {
             Flash::error(Db::friendlyError($e, 'The exam could not be submitted. Please try again.'));
         }

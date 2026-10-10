@@ -90,7 +90,7 @@ if (is_post()) {
         Flash::error(Db::friendlyError($e));
         redirect($self);
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
         redirect($self);
     }
 }

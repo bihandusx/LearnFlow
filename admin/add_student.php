@@ -58,7 +58,7 @@ if (is_post()) {
         } catch (mysqli_sql_exception $e) {
             $errors['form'] = Db::friendlyError($e, 'The student could not be created.');
         } catch (RuntimeException $e) {
-            $errors['form'] = $e->getMessage();
+            $errors['form'] = Db::userMessage($e);
         }
     }
 }

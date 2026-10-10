@@ -50,7 +50,7 @@ if (is_post()) {
                 Flash::success('Meeting request sent. You will be notified when the teacher responds.');
                 redirect('parent/meetings.php');
             } catch (RuntimeException $e) {
-                $errors['form'] = $e->getMessage();
+                $errors['form'] = Db::userMessage($e);
             }
         }
     } else {
@@ -65,7 +65,7 @@ if (is_post()) {
                 Flash::error('Unknown action.');
             }
         } catch (RuntimeException $e) {
-            Flash::error($e->getMessage());
+            Flash::error(Db::userMessage($e));
         }
         redirect('parent/meetings.php?filter=' . urlencode(input('filter', 'open')));
     }

@@ -69,7 +69,7 @@ if (is_post()) {
             Flash::success('Payment successful! ' . ($type === 'course' && $due['enrollment_status'] === 'Pending' ? 'The enrolment is now active.' : 'Your receipt is ready.'));
             redirect('payments/receipt.php?payment_id=' . $paymentId);
         } catch (RuntimeException $e) {
-            $errors['form'] = $e->getMessage();
+            $errors['form'] = Db::userMessage($e);
         } catch (Throwable $e) {
             $errors['form'] = Db::friendlyError($e, 'The payment could not be completed. Please try again.');
         }

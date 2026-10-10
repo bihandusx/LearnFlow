@@ -71,7 +71,7 @@ if (is_post()) {
     } catch (mysqli_sql_exception $e) {
         Flash::error(Db::friendlyError($e));
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
     }
     back('admin/outstanding_fees.php');
 }

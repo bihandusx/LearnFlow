@@ -82,7 +82,7 @@ if (is_post()) {
         Flash::error(Db::friendlyError($e));
         back('admin/parents.php');
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
         back('admin/parents.php');
     }
 }

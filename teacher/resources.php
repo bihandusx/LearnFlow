@@ -139,7 +139,7 @@ if (is_post()) {
                 Flash::success('Resource uploaded. It will be visible to students after a coordinator approves it.');
                 redirect('teacher/resources.php?status=pending');
             } catch (RuntimeException $e) {
-                $errors['form'] = $e->getMessage();
+                $errors['form'] = Db::userMessage($e);
             } catch (Throwable $e) {
                 $errors['form'] = Db::friendlyError($e);
             }

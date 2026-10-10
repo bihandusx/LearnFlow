@@ -211,7 +211,7 @@ if (is_post()) {
                 redirect($back);
             }
         } catch (RuntimeException $e) {
-            Flash::error($e->getMessage());
+            Flash::error(Db::userMessage($e));
             redirect($back);
         } catch (Throwable $e) {
             Flash::error(Db::friendlyError($e));

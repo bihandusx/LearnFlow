@@ -19,12 +19,12 @@ if (!$activeChildId) {
 }
 
 /*
- * family_doctor_contact is VARCHAR(255) but stores the encrypted value
+ * family_doctor_contact is VARCHAR(512) but stores the encrypted value
  * ("enc:v1:" + base64 of IV, tag and text), so plain text must stay within
- * 158 bytes to fit; 150 characters keeps a safe margin.
+ * 350 bytes to fit; 300 characters keeps a safe margin.
  */
-const DOCTOR_MAX_CHARS = 150;
-const DOCTOR_MAX_BYTES = 158;
+const DOCTOR_MAX_CHARS = 300;
+const DOCTOR_MAX_BYTES = 350;
 
 $errors = [];
 

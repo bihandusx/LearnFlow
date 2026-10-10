@@ -73,7 +73,7 @@ if (is_post()) {
         Flash::error(Db::friendlyError($e));
         redirect('admin/departments.php');
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
         redirect('admin/departments.php');
     }
 }

@@ -60,9 +60,9 @@ if (is_post()) {
         back('admin/payments.php');
     } catch (RuntimeException $e) {
         if ($action === 'record') {
-            $errors['form'] = $e->getMessage();
+            $errors['form'] = Db::userMessage($e);
         } else {
-            Flash::error($e->getMessage());
+            Flash::error(Db::userMessage($e));
             back('admin/payments.php');
         }
     }

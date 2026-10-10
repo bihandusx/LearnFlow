@@ -63,7 +63,7 @@ if (is_post() && isset($_POST['enroll_batch'])) {
         Flash::info('Enrolment created for ' . $enrolment['label'] . '. Complete the course fee payment to activate it.');
         redirect(url('payments/checkout.php', ['type' => 'course', 'id' => $enrolment['id']]));
     } catch (RuntimeException $e) {
-        Flash::error($e->getMessage());
+        Flash::error(Db::userMessage($e));
     } catch (Throwable $e) {
         Flash::error(Db::friendlyError($e, 'The enrolment could not be completed. Please try again.'));
     }

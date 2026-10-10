@@ -85,7 +85,7 @@ if (is_post() && isset($_POST['start_quiz'])) {
                 Db::insert($conn, "INSERT INTO assessment_attempts (assessment_id, student_id, attempt_number, attempt_status) VALUES (?, ?, ?, 'in_progress')", [$quizId, $studentId, $next]);
             });
         } catch (RuntimeException $e) {
-            Flash::error($e->getMessage());
+            Flash::error(Db::userMessage($e));
         } catch (Throwable $e) {
             Flash::error(Db::friendlyError($e, 'The quiz attempt could not be started.'));
         }
@@ -152,7 +152,7 @@ if (is_post() && isset($_POST['submit_quiz'])) {
             });
             Flash::success($manual ? 'Quiz submitted. Written answers are waiting for teacher grading.' : 'Quiz submitted and automatically graded.');
         } catch (RuntimeException $e) {
-            Flash::error($e->getMessage());
+            Flash::error(Db::userMessage($e));
         } catch (Throwable $e) {
             Flash::error(Db::friendlyError($e, 'The quiz could not be submitted. Please try again.'));
         }

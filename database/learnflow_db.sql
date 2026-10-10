@@ -2207,7 +2207,7 @@ CREATE TABLE student_emergency_contacts (
     secondary_relationship VARCHAR(50) NULL,
     secondary_phone VARCHAR(20) NULL,
     blood_group VARCHAR(10) NULL,
-    family_doctor_contact VARCHAR(255) NULL,
+    family_doctor_contact VARCHAR(512) NULL,
     allergies TEXT NULL,
     medical_conditions TEXT NULL,
     updated_by_user_id INT UNSIGNED NULL,
@@ -2633,6 +2633,30 @@ BEGIN
       AND ((NEW.classroom_id IS NOT NULL AND classroom_id = NEW.classroom_id) OR teacher_id = NEW.teacher_id);
     IF v_clash > 0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Timetable clash: the classroom or teacher is already booked at that time';
+    END IF;
+END$$
+
+-- Older business-rule triggers (assessments, discussions, class sessions,
+-- resources) check teacher_courses. Keep it in step with batch_teachers so
+-- a teacher assigned to a batch is always allowed to work on that course.
+CREATE TRIGGER trg_batch_teacher_after_insert
+AFTER INSERT ON batch_teachers
+FOR EACH ROW
+BEGIN
+    DECLARE v_course INT UNSIGNED;
+    DECLARE v_coordinator INT UNSIGNED;
+
+    SELECT course_id INTO v_course FROM batches WHERE batch_id = NEW.batch_id;
+
+    SET v_coordinator = NEW.assigned_by_coordinator_id;
+    IF v_coordinator IS NULL THEN
+        SELECT coordinator_id INTO v_coordinator FROM course_coordinator_assignments
+        WHERE course_id = v_course ORDER BY is_lead DESC, assigned_at LIMIT 1;
+    END IF;
+
+    IF v_coordinator IS NOT NULL THEN
+        INSERT IGNORE INTO teacher_courses (teacher_id, course_id, assigned_by_coordinator_id)
+        VALUES (NEW.teacher_id, v_course, v_coordinator);
     END IF;
 END$$
 
