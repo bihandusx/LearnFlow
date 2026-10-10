@@ -99,6 +99,7 @@ require BASE_PATH . '/includes/partials/layout_top.php';
                             <div class="disclosure-body">
                                 <?php if ($m['meeting_status'] === 'pending'): ?>
                                     <form method="post" class="form-grid">
+                                        <?= Csrf::field() ?>
                                         <input type="hidden" name="meeting_request_id" value="<?= $id ?>">
                                         <input type="hidden" name="action" value="confirm">
                                         <input type="hidden" name="filter" value="<?= e($filter) ?>">
@@ -120,6 +121,7 @@ require BASE_PATH . '/includes/partials/layout_top.php';
 
                                 <?php if ($m['meeting_status'] === 'confirmed'): ?>
                                     <form method="post" class="form-grid">
+                                        <?= Csrf::field() ?>
                                         <input type="hidden" name="meeting_request_id" value="<?= $id ?>">
                                         <input type="hidden" name="action" value="complete">
                                         <input type="hidden" name="filter" value="<?= e($filter) ?>">
@@ -135,6 +137,7 @@ require BASE_PATH . '/includes/partials/layout_top.php';
                                 <?php endif; ?>
 
                                 <form method="post" class="form-grid">
+                                    <?= Csrf::field() ?>
                                     <input type="hidden" name="meeting_request_id" value="<?= $id ?>">
                                     <input type="hidden" name="action" value="reschedule">
                                     <input type="hidden" name="filter" value="<?= e($filter) ?>">
@@ -162,6 +165,7 @@ require BASE_PATH . '/includes/partials/layout_top.php';
                                 <?php if (in_array($m['meeting_status'], ['pending', 'rescheduled'], true)): ?>
                                     <hr class="divider">
                                     <form method="post" class="form-grid">
+                                        <?= Csrf::field() ?>
                                         <input type="hidden" name="meeting_request_id" value="<?= $id ?>">
                                         <input type="hidden" name="action" value="decline">
                                         <input type="hidden" name="filter" value="<?= e($filter) ?>">

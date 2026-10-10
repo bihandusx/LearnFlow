@@ -54,6 +54,7 @@ require '../includes/layout_top.php';
                             <?= status_badge('success', 'Viewing') ?>
                         <?php else: ?>
                             <form method="post" action="<?= e(url('parent/switch_child.php')) ?>">
+                                <?= Csrf::field() ?>
                                 <input type="hidden" name="student_id" value="<?= (int) $child['student_id'] ?>">
                                 <button type="submit" class="btn btn-secondary btn-sm">View</button>
                             </form>

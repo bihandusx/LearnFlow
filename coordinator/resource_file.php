@@ -30,7 +30,8 @@ if (!$uploadsDir || !$path || strpos($path, $uploadsDir . DIRECTORY_SEPARATOR) !
 $mime = (new finfo(FILEINFO_MIME_TYPE))->file($path) ?: 'application/octet-stream';
 header('Content-Type: ' . $mime);
 header('Content-Length: ' . filesize($path));
-header('Content-Disposition: inline; filename="' . str_replace('"', '', basename($path)) . '"');
+header('Content-Disposition: ' . (inline_safe_mime($mime) ? 'inline' : 'attachment') . '; filename="' . str_replace('"', '', basename($path)) . '"');
 header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
 readfile($path);
 exit();

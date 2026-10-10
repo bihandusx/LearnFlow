@@ -38,7 +38,7 @@ function student_send_file(string $path, bool $download, ?string $name = null): 
     $name = str_replace(['"', "\r", "\n"], '', $name ?: basename($path));
     $mime = (function_exists('mime_content_type') ? mime_content_type($path) : null) ?: 'application/octet-stream';
     // Never let the browser render uploaded HTML/SVG/scripts in our origin.
-    if (!$download && !preg_match('~^(application/pdf|image/(png|jpe?g|gif|webp)|video/|audio/|text/plain)~', $mime)) {
+    if (!$download && !inline_safe_mime($mime)) {
         $download = true;
     }
 

@@ -135,6 +135,7 @@ require '../includes/layout_top.php';
                             <td><?= e(format_date($t['created_at'])) ?></td>
                             <td class="actions">
                                 <form method="post" class="action-group">
+                                    <?= Csrf::field() ?>
                                     <input type="hidden" name="kind" value="teacher">
                                     <input type="hidden" name="teacher_id" value="<?= (int) $t['user_id'] ?>">
                                     <input type="text" name="note" class="form-control form-control-sm" placeholder="Remarks (required to reject)" maxlength="255">
@@ -182,6 +183,7 @@ require '../includes/layout_top.php';
                             <td><?= e(format_date($r['requested_at'])) ?></td>
                             <td class="actions">
                                 <form method="post" class="action-group">
+                                    <?= Csrf::field() ?>
                                     <input type="hidden" name="kind" value="link">
                                     <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
                                     <input type="text" name="note" class="form-control form-control-sm" placeholder="Note (required to reject)" maxlength="255">

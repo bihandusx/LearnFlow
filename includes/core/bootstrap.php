@@ -41,6 +41,15 @@ ini_set('display_errors', config('debug') ? '1' : '0');
 ini_set('log_errors', '1');
 error_reporting(E_ALL);
 
+// Warnings and notices also go to storage/logs/app.log; returning false keeps
+// PHP's normal handling (the server error log, and display when debugging).
+set_error_handler(static function (int $level, string $message, string $file, int $line): bool {
+    if (error_reporting() & $level) {
+        app_log('warning', "PHP [$level] $message @ $file:$line");
+    }
+    return false;
+});
+
 set_exception_handler(static function (Throwable $e): void {
     app_log('error', get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
     if (config('debug')) {

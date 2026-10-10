@@ -509,6 +509,7 @@ final class TeacherRepository
     {
         $mime = (new finfo(FILEINFO_MIME_TYPE))->file($path) ?: 'application/octet-stream';
         $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '_', $downloadName) ?: 'file';
+        $inline = $inline && inline_safe_mime($mime);
 
         while (ob_get_level() > 0) {
             ob_end_clean();

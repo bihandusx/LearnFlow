@@ -1,0 +1,19 @@
+# LearnFlow web server rules (Apache 2.4; also used by XAMPP/MAMP).
+
+# No directory listings.
+Options -Indexes
+
+# Never serve dotfiles (.git, .env ...), SQL dumps, docs, logs or config files.
+<FilesMatch "(^\.|\.(sql|md|log|ini|yml|yaml|py|sh|lock|json|dist)$)">
+    Require all denied
+</FilesMatch>
+
+# Hidden folders such as .git/ (FilesMatch only checks file names).
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule "(^|/)\." - [F]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+</IfModule>

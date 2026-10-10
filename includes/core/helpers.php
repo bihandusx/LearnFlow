@@ -265,6 +265,18 @@ if (!function_exists('app_log')) {
     }
 }
 
+if (!function_exists('inline_safe_mime')) {
+    /**
+     * Can an uploaded file of this MIME type be shown inside the browser?
+     * HTML, SVG and scripts must always be downloaded instead, otherwise an
+     * uploaded file could run JavaScript on the LearnFlow origin.
+     */
+    function inline_safe_mime(string $mime): bool
+    {
+        return preg_match('~^(application/pdf|image/(png|jpe?g|gif|webp)|video/|audio/|text/plain)~', $mime) === 1;
+    }
+}
+
 if (!function_exists('client_ip')) {
     function client_ip(): string
     {
