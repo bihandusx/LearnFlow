@@ -6,3 +6,4 @@
 !/uploads/.htaccess
 .env
 .phpunit.result.cache
+.phpunit.cache/

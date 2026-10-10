@@ -18,8 +18,10 @@
 
 declare(strict_types=1);
 
-$baseUrl  = rtrim($argv[1] ?? getenv('SMOKE_BASE_URL') ?: 'http://localhost', '/');
-$password = 'Password@123';
+require __DIR__ . '/lib.php';
+
+$baseUrl  = smoke_base_url($argv);
+$password = SMOKE_PASSWORD;
 $nav      = require __DIR__ . '/../../config/navigation.php';
 
 /** Demo accounts from database/seed_data.sql. */
@@ -73,57 +75,6 @@ $homes = [
 
 $phpErrorPattern = '/(<b>)?(Warning|Notice|Deprecated|Fatal error|Parse error)(<\/b>)?:\s|Uncaught\s+\w+/';
 
-$passed = 0;
-$failed = [];
-
-/**
- * Small cURL client that keeps a cookie jar per user.
- *
- * @return array{status:int, body:string, location:string}
- */
-function http(string $method, string $url, string $cookieJar, array $form = []): array
-{
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HEADER         => true,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_COOKIEJAR      => $cookieJar,
-        CURLOPT_COOKIEFILE     => $cookieJar,
-        CURLOPT_TIMEOUT        => 30,
-    ]);
-    if ($method === 'POST') {
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($form));
-    }
-    $raw = (string) curl_exec($ch);
-    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-    curl_close($ch);
-
-    $headers = substr($raw, 0, $headerSize);
-    $location = preg_match('/^Location:\s*(.+)$/mi', $headers, $m) ? trim($m[1]) : '';
-
-    return ['status' => $status, 'body' => substr($raw, $headerSize), 'location' => $location];
-}
-
-function csrfToken(string $html): string
-{
-    return preg_match('/name="csrf_token"\s+value="([^"]+)"/', $html, $m) ? $m[1] : '';
-}
-
-function check(bool $ok, string $label, string $detail = ''): void
-{
-    global $passed, $failed;
-    if ($ok) {
-        $passed++;
-        echo "  PASS  $label\n";
-    } else {
-        $failed[] = "$label $detail";
-        echo "  FAIL  $label $detail\n";
-    }
-}
-
 /** Sidebar pages the given account should be able to open. */
 function pagesFor(array $nav, array $account): array
 {
@@ -137,17 +88,6 @@ function pagesFor(array $nav, array $account): array
         }
     }
     return $pages;
-}
-
-function login(string $baseUrl, string $email, string $password, string $jar): bool
-{
-    $page = http('GET', "$baseUrl/auth/login.php", $jar);
-    $res = http('POST', "$baseUrl/auth/login.php", $jar, [
-        'csrf_token' => csrfToken($page['body']),
-        'email'      => $email,
-        'password'   => $password,
-    ]);
-    return $res['status'] === 302 && strpos($res['location'], 'auth/login.php') === false;
 }
 
 echo "LearnFlow smoke test against $baseUrl\n";
@@ -165,6 +105,20 @@ foreach (['auth/login.php', 'auth/registration.php', 'auth/forgot_password.php']
     $res = http('GET', "$baseUrl/$public", $guestJar);
     check($res['status'] === 200 && !preg_match($phpErrorPattern, $res['body']), "guest can open $public");
 }
+foreach (['.git/config', 'config/app.php', 'includes/core/Db.php', 'database/learnflow_db.sql', 'storage/logs/app.log',
+          'uploads/', 'tests/smoke/run.php', 'vendor/autoload.php', 'docker-compose.yml', 'README.md'] as $private) {
+    $res = http('GET', "$baseUrl/$private", $guestJar);
+    check($res['status'] === 403 || $res['status'] === 404, "private path blocked: $private", "(got {$res['status']})");
+}
+$ch = curl_init("$baseUrl/auth/login.php");
+curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_NOBODY => true]);
+$headers = (string) curl_exec($ch);
+curl_close($ch);
+foreach (['Content-Security-Policy', 'X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff', 'Referrer-Policy'] as $header) {
+    check(stripos($headers, $header) !== false, "security header sent: $header");
+}
+check((bool) preg_match('/Set-Cookie: LEARNFLOW_SESSID=[^\r\n]*HttpOnly[^\r\n]*SameSite=Lax/i', $headers), 'session cookie is HttpOnly + SameSite=Lax');
+
 $bad = http('POST', "$baseUrl/auth/login.php", $guestJar, ['email' => 'admin@learnflow.demo', 'password' => $password]);
 check($bad['status'] === 403, 'login POST without CSRF token is rejected (403)', "(got {$bad['status']})");
 
@@ -234,10 +188,4 @@ foreach ($foreignPages as $email => $pages) {
 // ---------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------
-$total = $passed + count($failed);
-echo "\n$passed / $total checks passed\n";
-if ($failed) {
-    echo "\nFailures:\n - " . implode("\n - ", $failed) . "\n";
-    exit(1);
-}
-exit(0);
+smoke_summary();

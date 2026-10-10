@@ -1,75 +1,128 @@
-# LearnFlow — Setup & Status
+# LearnFlow — Institute Management System
 
-## Setup
-1. Import the database: `database/learnflow_db.sql`, then run
-   `database/patch_for_existing_forms.sql` (see the comment at the top of
-   that file for why it's needed).
-2. Optionally load `database/seed_data.sql` for sample data.
-3. Open `config/db.php` and set your own local MySQL password.
-4. Run `create_admin.php` once in the browser to create your first Admin
-   login, then delete that file (it says so at the top).
-5. Visit `index.php` → it sends you to `auth/login.php`.
+LearnFlow is a role-based management system for a private educational
+institute, built with plain **PHP 8 + MySQL 8** (no framework). It covers five
+portals:
 
-Everyone logs in from the same page (`auth/login.php`), which has
-Student / Teacher / Parent / Admin / Academic Coordinator tabs and
-redirects to the right dashboard based on the `role` column in
-`user_accounts`.
+| Portal | Who | Main features |
+|---|---|---|
+| Admin | Super admin, Registrar, Finance officer | Students, teachers, coordinators, parents, admin staff, approval queue, departments, courses, classrooms, payments, outstanding fees, announcements, audit log, settings |
+| Academic Coordinator | Several coordinators, each with their own courses / department | Academic terms, batches + teacher assignment, weekly timetable (clash-checked), exam schedules, resource and recording approvals, learning outcomes, question bank, reports, meetings |
+| Teacher | Many teachers, lead or assistant per batch | My batches, modules, resources, attendance, assignments, quizzes, grading, students (incl. emergency info), messages, meetings |
+| Student | Self-registered students | Courses and enrolment, materials, assignments, quizzes, exams, grades, attendance, schedule, tute store, payments and receipts |
+| Parent | Parents linked to one or more children | Child switcher, progress, results, attendance, payments, **meeting requests with teachers**, **emergency contact information**, messages |
 
-## What's unified now
-- One `config/db.php`, one `auth/login.php` / `registration.php` /
-  `logout.php` for every role (previously each of you had your own,
-  three different DB schema conventions, and a SQL-injection-prone
-  version in 4 of the 5 modules — all replaced by the one that was
-  already correct: prepared statements, matching the real schema).
-- One shared look: `includes/layout_top.php` + `layout_bottom.php`
-  render the sidebar/topbar/branding for every dashboard page, pulling
-  from `assets/css/style.css` (merged from the admin/teacher CSS, which
-  already shared the same design tokens). Each role's
-  `<role>/includes/bootstrap.php` handles the session/role check and
-  hands the layout its nav menu — so the whole site now shares one
-  header, sidebar pattern, and color scheme instead of 5 different
-  ones.
-- **Admin**: fully wired to the real schema (`user_accounts`,
-  `courses`, correct primary key names).
-- **Teacher**: dashboard + all pages converted to the shared layout;
-  the module add/edit/delete/list pages now target the real `modules`
-  table instead of a table that didn't exist in the database.
-- **Student**: dashboard + all ~30 pages converted to the shared
-  layout. This module was already the most complete and schema-correct
-  of the five — its logic was carried over untouched, just re-skinned.
-- **Academic Coordinator**: all ~21 pages converted to the shared
-  layout; `learning_resources.php` fixed to target the real table/
-  column names (it was pointing at `learning_resource`, which didn't
-  exist).
-- **Parent**: all 13 pages converted onto the shared layout/sidebar/
-  topbar too, so it now looks and navigates like the other four roles
-  instead of using its own separate header/sidebar markup. Its own
-  page-level CSS (`assets/css/parent-extra.css`) still loads on top for
-  the card/table styling specific to those pages.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the structure and
+[docs/testing/](docs/testing/) for the test plan, test cases and results.
 
-## What's NOT done yet — needs a decision
-**Parent module's database queries.** Its pages are now visually
-unified with the rest of the site, but the actual SQL inside them still
-targets an older draft of the database (singular table names like
-`user`, `course`, `batch`, `enrollment`, PascalCase columns) that
-doesn't match `learnflow_db.sql`. So the pages will render and navigate
-correctly, but any query against the database (dashboard stats,
-attendance, payments, etc.) will currently error.
+## Run it with Docker (recommended)
 
-Fixing that means rewriting the SQL in all 13 parent files against the
-real table names (e.g. `user` → `user_accounts`, `batch` → `batches`,
-`enrollment` → `enrollments`, `test` → `assessments`/`exams`, etc.). I
-didn't want to guess at that mapping and rush it, since a wrong
-table/column mapping there is worse than being upfront that it's still
-pending. Say the word and I'll do that pass next.
+Requirements: Docker Desktop.
 
-## Known simplifications
-- `database/patch_for_existing_forms.sql` makes `courses.coordinator_id`
-  and `learning_resources.module_id` nullable, because the existing
-  simple "Add Course" / "Add Learning Resource" forms don't collect a
-  coordinator or module yet. If you'd rather add proper dropdowns for
-  those instead of leaving them nullable, that's a small follow-up.
-- Teacher's "Module" form has a "Batch ID" field that's now saved into
-  `modules.course_id` (the closest real column) — that's a naming
-  assumption worth double-checking against what the form is actually
-  meant to capture.
+```bash
+docker compose up -d --build
+```
+
+Open **http://localhost:8090**. The first start creates the database from
+`database/learnflow_db.sql` and fills it with `database/seed_data.sql`.
+
+| Task | Command |
+|---|---|
+| Stop | `docker compose stop` |
+| Reset to fresh demo data | `docker compose down -v && docker compose up -d` |
+| MySQL from your computer | host `127.0.0.1`, port `3307`, user `root`, password `root`, database `learnflow_db` |
+| Application log | `storage/logs/app.log` |
+
+## Run it with XAMPP / MAMP
+
+1. Copy the folder into `htdocs` (any folder name works, e.g. `htdocs/LearnFlow`).
+2. In phpMyAdmin import `database/learnflow_db.sql`, then `database/seed_data.sql`.
+3. Database settings are read from environment variables (`DB_HOST`,
+   `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME`) and default to
+   `localhost / 3306 / root / root / learnflow_db`. XAMPP's root password is
+   usually **empty**: either set `SetEnv DB_PASS ""` in Apache, or change the
+   default in `config/db.php`.
+4. Make sure Apache has `mod_rewrite` and `AllowOverride All`, so the
+   `.htaccess` files can protect `config/`, `includes/`, `database/`, `uploads/` …
+5. Open `http://localhost/LearnFlow/`.
+
+Upgrading a database created with an older version? Run the scripts in
+`database/migrations/` in order (001, then 002).
+
+## Demo accounts
+
+Every demo account uses the password **`Password@123`**. On the login page
+(outside production) the accounts are also listed and can be clicked to fill
+the form.
+
+| Role | E-mail | Notes |
+|---|---|---|
+| Super admin | `admin@learnflow.demo` | Everything |
+| Registrar | `registrar@learnflow.demo` | People, approvals, academics |
+| Finance officer | `finance@learnflow.demo` | Payments, outstanding fees |
+| Coordinator | `coordinator@learnflow.demo` | Head of Computing department |
+| Coordinators | `ruwan.j@` · `dilani.s@` · `tharindu.b@learnflow.demo` | Other courses / departments |
+| Teacher | `saman.perera@learnflow.demo` | Web development, Python |
+| Teacher | `nadeesha.fernando@learnflow.demo` | Database Management Systems |
+| Teachers | `ishara.m@` · `kasun.w@` · `anjali.r@` · `roshan.d@learnflow.demo` | |
+| Student | `alice.perera@learnflow.demo` | Several active courses |
+| Students | `nimal.silva@` · `kavindi.jay@` · `hiruni.f@` · `minuri.s@` … `@learnflow.demo` | |
+| Parent | `kamal.perera@learnflow.demo` | Two children (Alice and Nimal) |
+| Parents | `sunethra.s@` · `lalith.f@learnflow.demo` | One child each |
+| Parent | `ayesha.g@learnflow.demo` | No child linked yet (shows the link-request flow) |
+| Teacher applicant | `sanduni.h@learnflow.demo` | Pending — cannot sign in until the registrar approves |
+
+Everyone signs in on the same page; the portal is chosen from the account's
+role in the database.
+
+## Main workflows to try
+
+1. **Register** (`Create account`): student, parent (optionally with the
+   child's registration number + date of birth) or teacher applicant.
+2. **Approve** as `registrar@`: Admin → Approvals (teacher applications,
+   parent–child links).
+3. **Enrol and pay** as a student: Courses → Enrol → demo checkout (use card
+   `4242 4242 4242 4242`, any future expiry, any CVC) → receipt; the
+   enrolment becomes Active. Payments are a **simulation** for this
+   university project — no money moves and only the last 4 digits are stored.
+4. **Parent–teacher meeting**: parent → Meeting Requests → teacher → Parent
+   Meetings (confirm, propose a new time or decline).
+5. **Emergency contact**: parent → Family → Emergency Contacts; medical
+   details are encrypted in the database; teachers see them read-only on the
+   student's page.
+6. **Timetable**: coordinator → Timetable; clashes of room or teacher are rejected.
+
+## Tests
+
+Run inside the web container:
+
+```bash
+# Unit tests (PHPUnit) - first time only: install dev dependencies
+docker run --rm -v "$PWD":/app -w /app composer:2 install --ignore-platform-req=ext-mysqli
+docker exec -w /var/www/html learnflow-web vendor/bin/phpunit
+
+# Every page of every portal, access control, security headers
+docker exec learnflow-web php /var/www/html/tests/smoke/run.php
+
+# End-to-end workflows (creates test accounts; reset the DB afterwards if you like)
+docker exec learnflow-web php /var/www/html/tests/smoke/workflows.php
+
+# Syntax check of all PHP files
+docker exec learnflow-web bash -c 'cd /var/www/html && find . -name "*.php" -not -path "./vendor/*" -exec php -l {} \; | grep -v "No syntax errors"'
+```
+
+## Project structure (short)
+
+```
+auth/            login, logout, registration wizard, password reset
+admin/ coordinator/ teacher/ student/ parent/   one PHP file per page
+payments/        shared demo checkout and receipts
+includes/core/   bootstrap, Auth, Session, Csrf, Validator, Crypto, Db, ...
+includes/repositories/   data access and business rules
+includes/pages/  pages shared by several roles (messages, meetings, ...)
+config/          app settings, database connection, sidebar navigation
+assets/          CSS design system (light/dark) and app.js
+database/        schema, seed data, migrations
+tests/           PHPUnit + smoke/workflow tests
+docs/            architecture and testing documents
+```

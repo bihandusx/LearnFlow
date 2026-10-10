@@ -28,8 +28,9 @@ LearnFlow/
 ├── assets/js/app.js           → drawer, collapsible menu, theme, dropdowns, confirm modal, CSRF
 ├── database/                  → learnflow_db.sql (schema), seed_data.sql, migrations/
 ├── storage/logs/app.log       → application log (never web-accessible)
-├── tests/                     → PHPUnit unit tests + smoke test runner
-└── docs/                      → this file + testing documentation
+├── tests/unit/                → PHPUnit tests for the core classes
+├── tests/smoke/               → HTTP page smoke test (run.php) + end-to-end workflows (workflows.php)
+└── docs/                      → this file + docs/testing (test plan, test cases, results)
 ```
 
 ## Request lifecycle
@@ -82,7 +83,7 @@ on each page with `Auth::requireAdminLevel([...])`.
 | `RateLimiter` | Locks an account after 5 failures / an IP after 20 failures in 15 minutes. |
 | `Validator` | Fluent server-side validation (`required`, `email`, `phone`, `nic`, `date`, `in`, `numeric`, `password`, `matches`, `check`). |
 | `Crypto` | AES-256-GCM encryption for NIC numbers and medical notes; HMAC blind index for unique lookups. |
-| `Db` | Prepared-statement helpers: `all`, `one`, `value`, `exec`, `insert`, `transaction`, `friendlyError`. |
+| `Db` | Prepared-statement helpers: `all`, `one`, `value`, `exec`, `insert`, `transaction`; `userMessage()` / `friendlyError()` turn exceptions into safe messages (trigger rule text is shown, raw SQL errors are logged, never displayed). |
 | `Flash` | One-time success / error / warning / info messages after redirects. |
 | `AuditLog` | Writes security-relevant actions to `audit_logs`. |
 | `Notifier` | In-app notifications (bell menu). |
@@ -91,12 +92,30 @@ on each page with `Auth::requireAdminLevel([...])`.
 Helpers (`helpers.php`): `e()`, `url()`, `asset()`, `redirect()`, `back()`,
 `is_post()`, `input()`, `input_int()`, `old()`, `money()`, `amount()`,
 `format_date()`, `format_datetime()`, `time_ago()`, `initials()`,
-`role_label()`, `status_badge()`, `config()`, `app_log()`, `abort()`.
+`role_label()`, `status_badge()`, `config()`, `app_log()`, `abort()`,
+`inline_safe_mime()`.
+
+Error handling pattern used by every POST handler:
+
+```php
+try {
+    Db::transaction($conn, fn () => SomeRepository::doWork($conn, ...));
+    Flash::success('Saved.');
+    redirect('role/page.php');
+} catch (RuntimeException $e) {      // business rule broken (also catches DB errors)
+    Flash::error(Db::userMessage($e));
+} catch (Throwable $e) {
+    Flash::error(Db::friendlyError($e, 'Could not save. Please try again.'));
+}
+```
 
 ## Repositories (`includes/repositories`)
 
 | Repository | Used by |
 |---|---|
+| `AdminRepository` | Admin portal: people, departments, courses, classrooms, payments, reports. |
+| `CoordinatorRepository` | Coordinator portal: course scope, batches + teacher assignment, timetable, approvals of resources. |
+| `TeacherRepository` | Teacher portal: batch scope, modules, grading, safe file streaming. |
 | `RegistrationService` | Registration wizard, admin approvals, parent "My Children". |
 | `ParentRepository` | Parent bootstrap (children, active child), staff list for meetings. |
 | `PaymentRepository` | Demo checkout, receipts, outstanding fees. |
@@ -127,7 +146,15 @@ include a shared page, so the same feature is implemented once:
   coordinators) → staff confirm / propose a new time / decline → parent can
   accept a proposed time or cancel → staff mark it completed.
 - **Teaching assignment** — coordinators assign lead/assistant teachers to
-  batches; the timetable trigger prevents room/teacher clashes.
+  batches; the timetable trigger prevents room/teacher clashes. A trigger on
+  `batch_teachers` keeps the course-level `teacher_courses` table in step, so the
+  older business-rule triggers (assessments, discussions, resources) accept every
+  teacher of a batch.
+
+## Database changes
+
+- Fresh install: `database/learnflow_db.sql` (schema, views, triggers, procedures) + `database/seed_data.sql`.
+- Upgrading an older copy: run `database/migrations/001_realistic_scope.sql`, then `002_batch_teacher_sync.sql`.
 
 ## Security summary
 
@@ -137,7 +164,7 @@ include a shared page, so the same feature is implemented once:
 - Brute-force lockout; generic login error messages; password reset tokens stored as SHA-256 hashes, 30-minute expiry, single use.
 - All SQL uses prepared statements; all output is escaped with `e()`.
 - Sensitive personal data encrypted at rest (AES-256-GCM).
-- Security headers incl. Content-Security-Policy; `storage/`, `config/`, `includes/`, `database/` and `uploads/` are not web-accessible; files are served through permission-checking scripts.
+- Security headers incl. Content-Security-Policy; `storage/`, `config/`, `includes/`, `database/`, `uploads/`, `tests/`, `tools/`, `docs/`, `docker/`, `vendor/` and dotfiles are not web-accessible (`.htaccess`); files are served through permission-checking scripts, and only PDF/images/video/audio/plain text may open inline (anything else downloads).
 - Audit log of logins, approvals, payments, profile and emergency-contact changes.
 
 ## UI conventions
