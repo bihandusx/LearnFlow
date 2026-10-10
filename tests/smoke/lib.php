@@ -94,13 +94,8 @@ function smoke_summary(): void
 function smoke_db(): mysqli
 {
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-    $conn = new mysqli(
-        getenv('DB_HOST') ?: 'localhost',
-        getenv('DB_USER') ?: 'root',
-        getenv('DB_PASS') !== false ? getenv('DB_PASS') : 'root',
-        getenv('DB_NAME') ?: 'learnflow_db',
-        (int) (getenv('DB_PORT') ?: 3306)
-    );
+    $db = require dirname(__DIR__, 2) . '/config/database.php';
+    $conn = new mysqli($db['host'], $db['user'], $db['password'], $db['database'], $db['port'], $db['socket']);
     $conn->set_charset('utf8mb4');
     return $conn;
 }

@@ -11,10 +11,12 @@
  *   messaging, account lockout, CSRF and logout.
  *
  * Every run creates its own accounts (unique e-mail addresses), so it can
- * be repeated. Reset the demo database afterwards if you want a clean copy:
- *   docker compose down -v && docker compose up -d
+ * be repeated. Reset the demo database afterwards if you want a clean copy
+ * (XAMPP: re-import the two database files; Docker: docker compose down -v && docker compose up -d).
  *
- * Usage:  docker exec learnflow-web php /var/www/html/tests/smoke/workflows.php
+ * Usage (argument = the URL the site runs at):
+ *   XAMPP:   php tests/smoke/workflows.php http://localhost/LearnFlow
+ *   Docker:  docker exec learnflow-web php /var/www/html/tests/smoke/workflows.php
  */
 
 declare(strict_types=1);

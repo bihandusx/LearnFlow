@@ -2,9 +2,9 @@
 /**
  * Application configuration.
  *
- * Every value can be overridden with an environment variable so the same code
- * runs on XAMPP/MAMP (defaults below) and in Docker (see docker-compose.yml)
- * without editing this file.
+ * The defaults below work on XAMPP/MAMP as they are. Every value can also be
+ * overridden with an environment variable (the optional Docker setup does this
+ * in docker-compose.yml). Database settings are in config/database.php.
  */
 
 $env = static function (string $key, $default = null) {

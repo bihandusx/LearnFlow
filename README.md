@@ -15,39 +15,37 @@ portals:
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the structure and
 [docs/testing/](docs/testing/) for the test plan, test cases and results.
 
-## Run it with Docker (recommended)
+## Run it with XAMPP (recommended)
 
-Requirements: Docker Desktop.
+Requirements: [XAMPP](https://www.apachefriends.org/) with PHP 8.1 or newer
+(Windows, macOS or Linux). Nothing else needs to be installed.
 
-```bash
-docker compose up -d --build
-```
+1. Start **Apache** and **MySQL** in the XAMPP control panel.
+2. Copy this folder into XAMPP's `htdocs` folder as `htdocs/LearnFlow`
+   (Windows: `C:\xampp\htdocs`, macOS: `/Applications/XAMPP/htdocs`).
+3. Open **http://localhost/phpmyadmin** → *Import*, and import
+   `database/learnflow_db.sql`, then `database/seed_data.sql`
+   (the first file creates the `learnflow_db` database).
+4. Open **http://localhost/LearnFlow**.
+5. Sign in with one of the [demo accounts](#demo-accounts) below.
 
-Open **http://localhost:8090**. The first start creates the database from
-`database/learnflow_db.sql` and fills it with `database/seed_data.sql`.
+Database settings live in one file, [config/database.php](config/database.php).
+The defaults match a fresh XAMPP (`localhost`, port `3306`, user `root`, empty
+password). If your MySQL has a password, change it there.
 
-| Task | Command |
-|---|---|
-| Stop | `docker compose stop` |
-| Reset to fresh demo data | `docker compose down -v && docker compose up -d` |
-| MySQL from your computer | host `127.0.0.1`, port `3307`, user `root`, password `root`, database `learnflow_db` |
-| Application log | `storage/logs/app.log` |
+**MAMP instead of XAMPP:** same steps with MAMP's `htdocs`; in
+`config/database.php` set the port to `8889` and the password to `root`.
 
-## Run it with XAMPP / MAMP
+Good to know:
 
-1. Copy the folder into `htdocs` (any folder name works, e.g. `htdocs/LearnFlow`).
-2. In phpMyAdmin import `database/learnflow_db.sql`, then `database/seed_data.sql`.
-3. Database settings are read from environment variables (`DB_HOST`,
-   `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME`) and default to
-   `localhost / 3306 / root / root / learnflow_db`. XAMPP's root password is
-   usually **empty**: either set `SetEnv DB_PASS ""` in Apache, or change the
-   default in `config/db.php`.
-4. Make sure Apache has `mod_rewrite` and `AllowOverride All`, so the
-   `.htaccess` files can protect `config/`, `includes/`, `database/`, `uploads/` …
-5. Open `http://localhost/LearnFlow/`.
-
-Upgrading a database created with an older version? Run the scripts in
-`database/migrations/` in order (001, then 002).
+- Reset to fresh demo data: in phpMyAdmin drop `learnflow_db`, then import the
+  two files again.
+- Upgrading a database created with an older version? Run the scripts in
+  `database/migrations/` in order (001, then 002).
+- The `.htaccess` files keep `config/`, `includes/`, `database/`, `uploads/` …
+  private. XAMPP allows them by default; on other Apache setups make sure
+  `AllowOverride All` is on.
+- Application log: `storage/logs/app.log`.
 
 ## Demo accounts
 
@@ -94,21 +92,28 @@ role in the database.
 
 ## Tests
 
-Run inside the web container:
+Run from the project folder with XAMPP's PHP (Windows: `C:\xampp\php\php.exe`,
+macOS: `/Applications/XAMPP/xamppfiles/bin/php`; written as `php` below).
+The smoke and workflow tests need the site running at the URL you pass.
 
 ```bash
-# Unit tests (PHPUnit) - first time only: install dev dependencies
-docker run --rm -v "$PWD":/app -w /app composer:2 install --ignore-platform-req=ext-mysqli
-docker exec -w /var/www/html learnflow-web vendor/bin/phpunit
-
 # Every page of every portal, access control, security headers
-docker exec learnflow-web php /var/www/html/tests/smoke/run.php
+php tests/smoke/run.php http://localhost/LearnFlow
 
 # End-to-end workflows (creates test accounts; reset the DB afterwards if you like)
-docker exec learnflow-web php /var/www/html/tests/smoke/workflows.php
+php tests/smoke/workflows.php http://localhost/LearnFlow
 
-# Syntax check of all PHP files
-docker exec learnflow-web bash -c 'cd /var/www/html && find . -name "*.php" -not -path "./vendor/*" -exec php -l {} \; | grep -v "No syntax errors"'
+# Unit tests (PHPUnit) - first time only: install dev dependencies with Composer
+composer install
+php vendor/bin/phpunit
+```
+
+With Docker, run the same tests inside the web container:
+
+```bash
+docker exec learnflow-web php /var/www/html/tests/smoke/run.php
+docker exec learnflow-web php /var/www/html/tests/smoke/workflows.php
+docker exec -w /var/www/html learnflow-web vendor/bin/phpunit
 ```
 
 ## Project structure (short)
@@ -120,9 +125,27 @@ payments/        shared demo checkout and receipts
 includes/core/   bootstrap, Auth, Session, Csrf, Validator, Crypto, Db, ...
 includes/repositories/   data access and business rules
 includes/pages/  pages shared by several roles (messages, meetings, ...)
-config/          app settings, database connection, sidebar navigation
+config/          app settings, database settings (database.php), sidebar navigation
 assets/          CSS design system (light/dark) and app.js
 database/        schema, seed data, migrations
 tests/           PHPUnit + smoke/workflow tests
 docs/            architecture and testing documents
+docker/, docker-compose.yml   optional Docker setup (not needed for XAMPP)
 ```
+
+## Optional: run it with Docker
+
+If you have Docker Desktop and do not want to install XAMPP:
+
+```bash
+docker compose up -d --build
+```
+
+Open **http://localhost:8090**. The first start creates the database and
+loads the demo data automatically.
+
+| Task | Command |
+|---|---|
+| Stop | `docker compose stop` |
+| Reset to fresh demo data | `docker compose down -v && docker compose up -d` |
+| MySQL from your computer | host `127.0.0.1`, port `3307`, user `root`, password `root`, database `learnflow_db` |

@@ -2,26 +2,14 @@
 /**
  * Database connection (mysqli).
  *
- * Provides the global $conn used by every page. Credentials come from
- * environment variables, falling back to local XAMPP/MAMP-style defaults:
- *
- *   DB_HOST=localhost  DB_PORT=3306  DB_USER=root  DB_PASS=root  DB_NAME=learnflow_db
- *
- * On XAMPP the root password is usually empty: set DB_PASS="" in your Apache
- * environment, or edit the default below.
+ * Provides the global $conn used by every page. The host, user, password
+ * and database name are set in config/database.php.
  *
  * Connection errors are written to storage/logs/app.log; the visitor only
  * sees a friendly message (raw MySQL errors can leak server details).
  */
 
-$dbConfig = [
-    'host'     => getenv('DB_HOST') !== false ? getenv('DB_HOST') : 'localhost',
-    'port'     => (int) (getenv('DB_PORT') ?: 3306),
-    'user'     => getenv('DB_USER') !== false ? getenv('DB_USER') : 'root',
-    'password' => getenv('DB_PASS') !== false ? getenv('DB_PASS') : 'root',
-    'database' => getenv('DB_NAME') ?: 'learnflow_db',
-    'socket'   => getenv('DB_SOCKET') ?: null,
-];
+$dbConfig = require __DIR__ . '/database.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 

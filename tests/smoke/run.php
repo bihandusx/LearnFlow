@@ -9,9 +9,9 @@
  * It then checks access control: guests are sent to the login page, users
  * cannot open another role's portal, and admin levels are enforced.
  *
- * Usage (inside the web container):
- *   docker exec learnflow-web php /var/www/html/tests/smoke/run.php
- *   docker exec learnflow-web php /var/www/html/tests/smoke/run.php http://localhost
+ * Usage (argument = the URL the site runs at):
+ *   XAMPP:   php tests/smoke/run.php http://localhost/LearnFlow
+ *   Docker:  docker exec learnflow-web php /var/www/html/tests/smoke/run.php
  *
  * Exit code 0 = all checks passed, 1 = at least one failure.
  */

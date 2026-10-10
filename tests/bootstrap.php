@@ -42,14 +42,9 @@ function learnflow_test_db(): ?mysqli
         return $conn;
     }
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $db = require BASE_PATH . '/config/database.php';
     try {
-        $conn = new mysqli(
-            getenv('DB_HOST') ?: 'localhost',
-            getenv('DB_USER') ?: 'root',
-            getenv('DB_PASS') !== false ? getenv('DB_PASS') : 'root',
-            getenv('DB_NAME') ?: 'learnflow_db',
-            (int) (getenv('DB_PORT') ?: 3306)
-        );
+        $conn = new mysqli($db['host'], $db['user'], $db['password'], $db['database'], $db['port'], $db['socket']);
         $conn->set_charset('utf8mb4');
     } catch (mysqli_sql_exception $e) {
         $conn = null;

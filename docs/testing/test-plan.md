@@ -31,9 +31,9 @@ load/performance testing, browsers older than the last two versions.
 
 | Level | Tool | What it covers | How to run |
 |---|---|---|---|
-| Unit | PHPUnit 10 (`tests/unit`) | Core classes: `Validator`, `Crypto`, `Csrf`, `RateLimiter`, `Db` error messages, helpers, redirect safety, Luhn check | `docker exec -w /var/www/html learnflow-web vendor/bin/phpunit` |
-| Page smoke | `tests/smoke/run.php` | Signs in as 7 demo accounts, opens every sidebar + detail page, checks HTTP 200 and no PHP warnings, cross-role and ownership refusals | `docker exec learnflow-web php /var/www/html/tests/smoke/run.php` |
-| Workflow (end-to-end) | `tests/smoke/workflows.php` | Real forms with CSRF tokens: registration → enrolment → payment → receipt, teacher approval, parent link, meetings, emergency contact, messages, lockout, logout | `docker exec learnflow-web php /var/www/html/tests/smoke/workflows.php` |
+| Unit | PHPUnit 10 (`tests/unit`) | Core classes: `Validator`, `Crypto`, `Csrf`, `RateLimiter`, `Db` error messages, helpers, redirect safety, Luhn check | `php vendor/bin/phpunit` |
+| Page smoke | `tests/smoke/run.php` | Signs in as 7 demo accounts, opens every sidebar + detail page, checks HTTP 200 and no PHP warnings, cross-role and ownership refusals | `php tests/smoke/run.php http://localhost/LearnFlow` |
+| Workflow (end-to-end) | `tests/smoke/workflows.php` | Real forms with CSRF tokens: registration → enrolment → payment → receipt, teacher approval, parent link, meetings, emergency contact, messages, lockout, logout | `php tests/smoke/workflows.php http://localhost/LearnFlow` |
 | Manual UI | Browser (Chrome) | Theme, sidebar groups, mobile drawer, dark mode, confirm modal, print receipt | Steps in `test-cases.md` |
 | Static | `php -l` on every file | Syntax errors | see README |
 
@@ -45,14 +45,18 @@ ciphertext).
 
 ## 4. Environment
 
-- Docker Desktop: `learnflow-web` (PHP 8.2 + Apache), `learnflow-db` (MySQL 8.0)
-- URL: http://localhost:8090
-- Data: `database/learnflow_db.sql` + `database/seed_data.sql` (fresh volume)
+- Main setup: XAMPP (Apache + PHP 8.1 or newer + MariaDB/MySQL), site at
+  http://localhost/LearnFlow. The `php` commands above use XAMPP's PHP.
+- Optional setup: Docker Desktop with `learnflow-web` (PHP 8.2 + Apache) and
+  `learnflow-db` (MySQL 8.0) at http://localhost:8090; run the same commands
+  with `docker exec learnflow-web php /var/www/html/...` (see README).
+  The results in `test-results.md` were recorded on this Docker setup.
+- Data: `database/learnflow_db.sql` + `database/seed_data.sql` (freshly imported)
 - Demo accounts: see README (password `Password@123`)
 
 ## 5. Entry and exit criteria
 
-**Entry:** containers healthy, database created from the current schema and
+**Entry:** web server and database running, database created from the current schema and
 seed, `php -l` reports no syntax errors.
 
 **Exit:** all automated suites pass; all manual cases executed; no open
@@ -67,6 +71,6 @@ Defects found during testing are recorded in `test-results.md` with severity
 
 | Risk | Mitigation |
 |---|---|
-| Test data left behind by workflow tests | Each run uses unique e-mails; reset with `docker compose down -v && docker compose up -d` |
+| Test data left behind by workflow tests | Each run uses unique e-mails; reset by re-importing the two database files (Docker: `docker compose down -v && docker compose up -d`) |
 | Shared lab IP triggers lockout | IP limit (20) is higher than the account limit (5); covered by unit tests |
 | Seed IDs change | Smoke test reads navigation from `config/navigation.php`; detail-page IDs are documented in the script |

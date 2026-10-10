@@ -48,7 +48,7 @@ which does the following:
      (`includes/core/*` and `includes/repositories/*`);
    - sends security headers (CSP, X-Frame-Options, nosniff, Referrer-Policy);
    - `Session::start()` — hardened cookie, idle/absolute timeout, periodic ID regeneration;
-   - `config/db.php` — global `$conn` (mysqli, exceptions enabled, utf8mb4);
+   - `config/db.php` — global `$conn` (mysqli, exceptions enabled, utf8mb4), using the settings in `config/database.php`;
    - `Auth::boot($conn)` — logs the user out if the account was suspended or the browser fingerprint changed;
    - `Csrf::verifyRequest()` — **every POST must carry a valid `csrf_token`**.
 2. `Auth::requireRole('Teacher')` — anonymous users go to the login page, users of
