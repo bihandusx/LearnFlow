@@ -102,7 +102,7 @@ require '../includes/layout_top.php';
 <div class="stat-grid">
     <div class="stat-card">
         <span class="stat-icon tone-danger"><i class="fa-solid fa-file-invoice-dollar"></i></span>
-        <div class="stat-body"><div class="stat-label">Total outstanding</div><div class="stat-value stat-value-money"><?= e(money($totalOutstanding)) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Total outstanding</div><div class="stat-value stat-value-money"><?= money_html($totalOutstanding) ?></div></div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-warning"><i class="fa-solid fa-user-graduate"></i></span>

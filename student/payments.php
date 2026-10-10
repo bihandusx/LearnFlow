@@ -66,11 +66,11 @@ require '../includes/layout_top.php';
 <div class="stat-grid">
     <div class="stat-card">
         <span class="stat-icon tone-<?= $totalDue > 0 ? 'danger' : 'success' ?>"><i class="fa-solid fa-file-invoice-dollar"></i></span>
-        <div class="stat-body"><div class="stat-label">Amount due</div><div class="stat-value"><?= e(money($totalDue)) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Amount due</div><div class="stat-value"><?= money_html($totalDue) ?></div></div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-success"><i class="fa-solid fa-sack-dollar"></i></span>
-        <div class="stat-body"><div class="stat-label">Total paid</div><div class="stat-value"><?= e(money($totalPaid)) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Total paid</div><div class="stat-value"><?= money_html($totalPaid) ?></div></div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-info"><i class="fa-solid fa-receipt"></i></span>

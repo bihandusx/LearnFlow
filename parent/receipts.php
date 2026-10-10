@@ -50,11 +50,11 @@ require '../includes/layout_top.php';
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-success"><i class="fa-solid fa-sack-dollar"></i></span>
-        <div class="stat-body"><div class="stat-label">Total paid</div><div class="stat-value"><?= e(money($total)) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Total paid</div><div class="stat-value"><?= money_html($total) ?></div></div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-info"><i class="fa-solid fa-calendar"></i></span>
-        <div class="stat-body"><div class="stat-label">Paid in <?= date('Y') ?></div><div class="stat-value"><?= e(money($thisYear)) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Paid in <?= date('Y') ?></div><div class="stat-value"><?= money_html($thisYear) ?></div></div>
     </div>
 </div>
 

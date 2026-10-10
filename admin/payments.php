@@ -156,13 +156,13 @@ require '../includes/layout_top.php';
 <div class="stat-grid">
     <div class="stat-card">
         <span class="stat-icon tone-success"><i class="fa-solid fa-sack-dollar"></i></span>
-        <div class="stat-body"><div class="stat-label">Paid<?= $hasFilters ? ' (filtered)' : '' ?></div><div class="stat-value stat-value-money"><?= e(money($totals['paid'])) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Paid<?= $hasFilters ? ' (filtered)' : '' ?></div><div class="stat-value stat-value-money"><?= money_html($totals['paid']) ?></div></div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-warning"><i class="fa-solid fa-hourglass-half"></i></span>
         <div class="stat-body">
             <div class="stat-label">Awaiting verification</div>
-            <div class="stat-value stat-value-money"><?= e(money($totals['pending'])) ?></div>
+            <div class="stat-value stat-value-money"><?= money_html($totals['pending']) ?></div>
             <div class="stat-meta"><?= (int) $totals['pending_count'] ?> payment(s)</div>
         </div>
     </div>

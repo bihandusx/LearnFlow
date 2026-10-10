@@ -160,6 +160,18 @@ if (!function_exists('amount')) {
     }
 }
 
+if (!function_exists('money_html')) {
+    /**
+     * Amount for stat cards: a small "LKR" prefix and a number that never
+     * breaks inside, so large totals shrink to fit instead of overflowing.
+     */
+    function money_html($value): string
+    {
+        return '<span class="currency">' . e((string) config('currency', 'LKR')) . '</span>'
+            . '<span class="money-amount">' . e(amount($value)) . '</span>';
+    }
+}
+
 if (!function_exists('format_date')) {
     function format_date(?string $value, string $format = 'd M Y'): string
     {

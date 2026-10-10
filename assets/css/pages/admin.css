@@ -7,8 +7,6 @@
 .form-grid > .form-actions { grid-column: 1 / -1; }
 
 /* Money values are longer than counts; keep them on one line in stat cards. */
-.stat-value.stat-value-money { font-size: 1.25rem; white-space: nowrap; }
-
 /* Dashboard quick actions */
 .quick-actions {
     display: grid;

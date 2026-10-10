@@ -228,10 +228,23 @@
 .stat-icon.tone-info    { background: var(--info-soft);    color: var(--info); }
 .stat-icon.tone-neutral { background: var(--neutral-soft); color: var(--neutral); }
 
-.stat-body { min-width: 0; }
+.stat-body { flex: 1; min-width: 0; container-type: inline-size; }
 .stat-label { font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .stat-value, .stat-card h3 { font-size: 1.6rem; font-weight: 800; color: var(--text-strong); line-height: 1.15; margin-top: 2px; }
 .stat-meta { font-size: var(--text-xs); color: var(--text-muted); margin-top: 2px; }
+
+/* Amounts from money_html(): the number scales with the card width (cqi) so totals never overflow. */
+.stat-value .currency {
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-right: 0.3em;
+}
+.stat-value .money-amount {
+    display: inline-block;
+    white-space: nowrap;
+    font-size: clamp(1rem, 13cqi, 1.6rem);
+}
 .summary-card h2 { font-size: 1.3rem; margin-top: 6px; }
 
 .stat-badge {
@@ -416,7 +429,7 @@ a.dashboard-card:hover, .dashboard-card.is-link:hover {
 .toolbar select {
     width: 100%;
     min-height: 40px;
-    padding: 8px 12px;
+    padding: 8px var(--input-pad-right, 12px) 8px var(--input-pad-left, 12px);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
     background: var(--surface);
@@ -426,6 +439,17 @@ a.dashboard-card:hover, .dashboard-card.is-link:hover {
 }
 
 .toolbar input, .toolbar select { width: auto; }
+
+/* Input with a leading icon: <div class="input-icon"><i …></i><input class="form-control"></div> */
+.input-icon { position: relative; --input-pad-left: 42px; }
+.input-icon > i {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    pointer-events: none;
+}
 .form-control.form-control-sm { min-height: 32px; padding: 4px 10px; width: auto; min-width: 160px; }
 .table tr.row-detail td { padding-top: 0; font-size: var(--text-sm); border-top: 0; }
 

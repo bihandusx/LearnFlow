@@ -156,7 +156,7 @@ require '../includes/layout_top.php';
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-danger"><i class="fa-solid fa-wallet"></i></span>
-        <div class="stat-body"><div class="stat-label">Outstanding fees</div><div class="stat-value"><?= e(money(array_sum($outstanding))) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Outstanding fees</div><div class="stat-value"><?= money_html(array_sum($outstanding)) ?></div></div>
     </div>
 </div>
 

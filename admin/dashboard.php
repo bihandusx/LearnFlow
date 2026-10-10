@@ -102,13 +102,13 @@ require '../includes/layout_top.php';
         <span class="stat-icon tone-success"><i class="fa-solid fa-sack-dollar"></i></span>
         <div class="stat-body">
             <div class="stat-label">Paid this month</div>
-            <div class="stat-value stat-value-money"><?= e(money($kpi['paid_this_month'])) ?></div>
+            <div class="stat-value stat-value-money"><?= money_html($kpi['paid_this_month']) ?></div>
             <div class="stat-meta"><?= (int) $kpi['pending_payments'] ?> payment(s) awaiting verification</div>
         </div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-danger"><i class="fa-solid fa-file-invoice-dollar"></i></span>
-        <div class="stat-body"><div class="stat-label">Total outstanding</div><div class="stat-value stat-value-money"><?= e(money($outstanding)) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Total outstanding</div><div class="stat-value stat-value-money"><?= money_html($outstanding) ?></div></div>
     </div>
 </div>
 

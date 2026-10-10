@@ -135,24 +135,7 @@
     font-size: 0.9rem;
 }
 
-.input-icon {
-    position: relative;
-}
-
-.input-icon > i {
-    position: absolute;
-    left: 14px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--text-muted);
-    pointer-events: none;
-}
-
-.input-icon .form-control { padding-left: 42px; }
-
-.password-field { position: relative; }
-
-.password-field .form-control { padding-right: 46px; }
+.password-field { position: relative; --input-pad-right: 46px; }
 
 .password-toggle {
     position: absolute;

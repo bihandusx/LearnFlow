@@ -55,15 +55,15 @@ require '../includes/layout_top.php';
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-success"><i class="fa-solid fa-sack-dollar"></i></span>
-        <div class="stat-body"><div class="stat-label">Total paid</div><div class="stat-value"><?= e(money($totals['total'])) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Total paid</div><div class="stat-value"><?= money_html($totals['total']) ?></div></div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-info"><i class="fa-solid fa-book-open"></i></span>
-        <div class="stat-body"><div class="stat-label">Course fees</div><div class="stat-value"><?= e(money($totals['course_total'])) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Course fees</div><div class="stat-value"><?= money_html($totals['course_total']) ?></div></div>
     </div>
     <div class="stat-card">
         <span class="stat-icon tone-warning"><i class="fa-solid fa-book"></i></span>
-        <div class="stat-body"><div class="stat-label">Tutes</div><div class="stat-value"><?= e(money($totals['tute_total'])) ?></div></div>
+        <div class="stat-body"><div class="stat-label">Tutes</div><div class="stat-value"><?= money_html($totals['tute_total']) ?></div></div>
     </div>
 </div>
 

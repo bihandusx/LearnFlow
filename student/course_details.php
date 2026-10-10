@@ -107,7 +107,7 @@ require '../includes/layout_top.php';
         </div>
         <div class="stat-card">
             <span class="stat-icon tone-<?= $outstanding > 0 ? 'danger' : 'success' ?>"><i class="fa-solid fa-wallet"></i></span>
-            <div class="stat-body"><div class="stat-label">Fee due</div><div class="stat-value"><?= e(money($outstanding)) ?></div></div>
+            <div class="stat-body"><div class="stat-label">Fee due</div><div class="stat-value"><?= money_html($outstanding) ?></div></div>
         </div>
     </div>
 <?php endif; ?>
