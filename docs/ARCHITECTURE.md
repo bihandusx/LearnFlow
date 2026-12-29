@@ -51,7 +51,7 @@ which does the following:
    - `config/db.php` — global `$conn` (mysqli, exceptions enabled, utf8mb4), using the settings in `config/database.php`;
    - `Auth::boot($conn)` — logs the user out if the account was suspended or the browser fingerprint changed;
    - `Csrf::verifyRequest()` — **every POST must carry a valid `csrf_token`**.
-2. `Auth::requireRole('Teacher')` — anonymous users go to the login page, users of
+2.  — anonymous users go to the login page, users of
    another role go back to their own dashboard. Accounts flagged
    `must_change_password` are sent to Change Password first.
 3. `extract(Portal::context('Teacher'))` — sidebar groups, portal label, page CSS.

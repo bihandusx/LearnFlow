@@ -21,6 +21,7 @@ Nothing else is needed.
 
 ## How to run
 
+
 1. Open the **XAMPP Control Panel** and start **Apache** and **MySQL**.
 2. Copy the project folder into `htdocs` and name it `LearnFlow`.
    - Windows: `C:\xampp\htdocs\LearnFlow`
