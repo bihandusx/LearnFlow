@@ -1,0 +1,3 @@
+# Uploaded files are only delivered through authorised PHP scripts
+# (e.g. student/resource_access.php), never directly by the web server.
+Require all denied

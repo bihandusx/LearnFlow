@@ -1,0 +1,107 @@
+/* ==========================================================================
+   Parent portal page styles (token-based; works in light and dark mode).
+   Shared layout and components live in layout.css / components.css; this
+   file only adds the few parent-specific pieces.
+   ========================================================================== */
+
+/* Two-column page: main content + narrower side column (meetings, profile). */
+.split-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+}
+
+.stack { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+
+/* Active child banner on the dashboard. */
+.child-hero .card-body {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+}
+
+.child-hero h2 { font-size: var(--text-xl); color: var(--text-strong); }
+
+/* Progress bar with a label next to it. */
+.progress-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.progress-row .progress { flex: 1; }
+.progress-row small { color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+.table td.cell-progress { min-width: 160px; }
+
+/* Long text values inside a stat card (course names, dates). */
+.stat-value.stat-value-sm { font-size: var(--text-lg); }
+
+.section-label {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: var(--space-2);
+}
+
+/* Latest exam scores on the progress page. */
+.score-chips {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: var(--space-3);
+}
+
+.score-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+}
+
+.score-chip strong { font-size: var(--text-lg); color: var(--primary); }
+.score-chip span { font-size: var(--text-sm); color: var(--text-strong); }
+.score-chip small { font-size: var(--text-xs); color: var(--text-muted); }
+
+/* Announcement body text. */
+.announcement-text {
+    margin-top: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text);
+    line-height: 1.65;
+    word-break: break-word;
+}
+
+/* New meeting time proposed by a teacher. */
+.proposal {
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--warning);
+    border-radius: var(--radius);
+    background: var(--warning-soft);
+}
+
+.proposal p { color: var(--text); }
+.proposal-title { font-weight: 600; color: var(--warning) !important; }
+.proposal-time { font-size: var(--text-lg); font-weight: 700; color: var(--text-strong) !important; }
+
+/* Profile summary card. */
+.profile-summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+}
+
+.profile-summary .avatar { margin-bottom: var(--space-3); }
+.profile-summary h2 { font-size: var(--text-lg); color: var(--text-strong); }
+.profile-summary .kv-list { width: 100%; text-align: left; }
+
+@media (max-width: 1000px) {
+    .split-layout { grid-template-columns: minmax(0, 1fr); }
+}

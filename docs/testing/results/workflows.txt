@@ -1,0 +1,79 @@
+LearnFlow workflow test against http://localhost (run 13361865)
+
+[Student registration]
+  PASS  NIC required for a 26-year-old student
+  PASS  wizard reopens step 2 (personal details) where the error is
+  PASS  guardian details required for a student under 18
+  PASS  weak password rejected
+  PASS  student registers and is signed in
+  PASS  registration number issued (LF-STU-0011)
+  PASS  password stored as bcrypt hash
+  PASS  duplicate e-mail rejected
+
+[Enrolment and demo payment]
+  PASS  paid course enrolment goes to checkout
+  PASS  enrolment is Pending before payment
+  PASS  invalid card number (Luhn) rejected
+  PASS  instalment below the minimum rejected
+  PASS  demo payment accepted, receipt shown
+  PASS  enrolment activated after payment
+  PASS  only the last 4 card digits stored
+  PASS  instalment amount recorded
+  PASS  receipt has an LF-R number
+  PASS  another student cannot open the receipt (HTTP 404)
+  PASS  another student cannot pay someone else's enrolment (HTTP 302)
+
+[Teacher application and approval]
+  PASS  teacher application submitted
+  PASS  teacher account is pending
+  PASS  pending teacher cannot sign in
+  PASS  finance officer cannot open the approval queue
+  PASS  rejection without a note is refused
+  PASS  registrar approves the teacher
+  PASS  approved teacher can sign in
+
+[Parent registration and child link]
+  PASS  parent registers and is signed in
+  PASS  link request created with matching DOB
+  PASS  child not visible before approval
+  PASS  registrar approves the link
+
+[Meeting request]
+  PASS  meeting in the past rejected
+  PASS  cannot request a teacher who does not teach the child
+  PASS  parent requests a meeting with the child's teacher
+  PASS  teacher confirms the meeting
+  PASS  parent is notified
+  PASS  another teacher cannot change the meeting
+
+[Emergency contact]
+  PASS  medical details encrypted in the database
+  PASS  missing contact name rejected
+
+[Messages]
+  PASS  parent sends a message to the teacher
+  PASS  teacher sees it in the inbox
+
+[Security]
+  PASS  POST without CSRF token rejected (403)
+  PASS  ... and nothing was saved
+  PASS  GET logout only shows a confirmation
+  PASS  POST logout ends the session
+  PASS  account locked after 5 failed attempts (even with the right password)
+
+[Password reset and temporary passwords]
+  PASS  forgot password issues a reset link (shown on screen in demo mode)
+  PASS  only the SHA-256 hash of the token is stored
+  PASS  student signs in with the new password
+  PASS  old password no longer works
+  PASS  a reset link works only once
+  PASS  registrar issues a temporary password (shown once)
+  PASS  temporary password sends the student to Change Password
+  PASS  other pages are blocked until the password is changed
+  PASS  after changing it the portal opens normally
+
+[Session timeouts]
+  PASS  idle timeout (30 min) signs the user out
+  PASS  absolute timeout (8 h) signs the user out
+
+56 / 56 checks passed

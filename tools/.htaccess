@@ -1,0 +1,2 @@
+# Development files are never served over HTTP.
+Require all denied

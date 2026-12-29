@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    LearnFlow unit tests (core classes).
+    XAMPP:   composer install, then  php vendor/bin/phpunit
+    Docker:  docker exec -w /var/www/html learnflow-web vendor/bin/phpunit
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/bootstrap.php"
+         colors="true"
+         testdox="true"
+         cacheDirectory=".phpunit.cache">
+    <testsuites>
+        <testsuite name="core">
+            <directory>tests/unit</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

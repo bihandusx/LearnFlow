@@ -1,0 +1,201 @@
+LearnFlow smoke test against http://localhost
+
+[Guest access]
+  PASS  guest -> admin/dashboard.php redirects to login
+  PASS  guest -> coordinator/dashboard.php redirects to login
+  PASS  guest -> teacher/dashboard.php redirects to login
+  PASS  guest -> student/dashboard.php redirects to login
+  PASS  guest -> parent/dashboard.php redirects to login
+  PASS  guest can open auth/login.php
+  PASS  guest can open auth/registration.php
+  PASS  guest can open auth/forgot_password.php
+  PASS  private path blocked: .git/config
+  PASS  private path blocked: config/app.php
+  PASS  private path blocked: includes/core/Db.php
+  PASS  private path blocked: database/learnflow_db.sql
+  PASS  private path blocked: storage/logs/app.log
+  PASS  private path blocked: uploads/
+  PASS  private path blocked: tests/smoke/run.php
+  PASS  private path blocked: vendor/autoload.php
+  PASS  private path blocked: docker-compose.yml
+  PASS  private path blocked: README.md
+  PASS  security header sent: Content-Security-Policy
+  PASS  security header sent: X-Frame-Options: DENY
+  PASS  security header sent: X-Content-Type-Options: nosniff
+  PASS  security header sent: Referrer-Policy
+  PASS  session cookie is HttpOnly + SameSite=Lax
+  PASS  login POST without CSRF token is rejected (403)
+
+[admin@learnflow.demo (super_admin)]
+  PASS  login as admin@learnflow.demo
+  PASS  admin/dashboard.php
+  PASS  admin/students.php
+  PASS  admin/teachers.php
+  PASS  admin/coordinators.php
+  PASS  admin/parents.php
+  PASS  admin/staff.php
+  PASS  admin/approvals.php
+  PASS  admin/departments.php
+  PASS  admin/courses.php
+  PASS  admin/classrooms.php
+  PASS  admin/payments.php
+  PASS  admin/outstanding_fees.php
+  PASS  admin/announcements.php
+  PASS  admin/messages.php
+  PASS  admin/audit_log.php
+  PASS  admin/settings.php
+  PASS  admin/profile.php
+  PASS  admin/change_password.php
+  PASS  admin/notifications.php
+  PASS  admin/add_student.php
+  PASS  admin/edit_student.php?id=1
+  PASS  admin/add_teacher.php
+  PASS  admin/edit_teacher.php?id=4
+  PASS  admin/add_course.php
+  PASS  admin/edit_course.php?id=1
+  PASS  payments/receipt.php?payment_id=1
+  PASS  cannot open coordinator/dashboard.php
+  PASS  cannot open teacher/dashboard.php
+  PASS  cannot open student/dashboard.php
+  PASS  cannot open parent/dashboard.php
+
+[registrar@learnflow.demo (registrar)]
+  PASS  login as registrar@learnflow.demo
+  PASS  admin/dashboard.php
+  PASS  admin/students.php
+  PASS  admin/teachers.php
+  PASS  admin/coordinators.php
+  PASS  admin/parents.php
+  PASS  admin/approvals.php
+  PASS  admin/departments.php
+  PASS  admin/courses.php
+  PASS  admin/classrooms.php
+  PASS  admin/announcements.php
+  PASS  admin/messages.php
+  PASS  admin/profile.php
+  PASS  admin/change_password.php
+  PASS  admin/notifications.php
+  PASS  cannot open coordinator/dashboard.php
+  PASS  cannot open teacher/dashboard.php
+  PASS  cannot open student/dashboard.php
+  PASS  cannot open parent/dashboard.php
+
+[finance@learnflow.demo (finance_officer)]
+  PASS  login as finance@learnflow.demo
+  PASS  admin/dashboard.php
+  PASS  admin/payments.php
+  PASS  admin/outstanding_fees.php
+  PASS  admin/announcements.php
+  PASS  admin/messages.php
+  PASS  admin/profile.php
+  PASS  admin/change_password.php
+  PASS  admin/notifications.php
+  PASS  cannot open coordinator/dashboard.php
+  PASS  cannot open teacher/dashboard.php
+  PASS  cannot open student/dashboard.php
+  PASS  cannot open parent/dashboard.php
+
+[coordinator@learnflow.demo]
+  PASS  login as coordinator@learnflow.demo
+PHP Warning:  Undefined array key "Coordinator" in /var/www/html/tests/smoke/run.php on line 82
+PHP Warning:  Trying to access array offset on value of type null in /var/www/html/tests/smoke/run.php on line 82
+PHP Warning:  foreach() argument must be of type array|object, null given in /var/www/html/tests/smoke/run.php on line 82
+  PASS  coordinator/change_password.php
+  PASS  coordinator/notifications.php
+  PASS  coordinator/course_details.php?id=1
+  PASS  cannot open admin/dashboard.php
+  PASS  cannot open teacher/dashboard.php
+  PASS  cannot open student/dashboard.php
+  PASS  cannot open parent/dashboard.php
+
+[saman.perera@learnflow.demo]
+  PASS  login as saman.perera@learnflow.demo
+  PASS  teacher/dashboard.php
+  PASS  teacher/courses.php
+  PASS  teacher/modules.php
+  PASS  teacher/resources.php
+  PASS  teacher/recordings.php
+  PASS  teacher/timetable.php
+  PASS  teacher/attendance.php
+  PASS  teacher/students.php
+  PASS  teacher/assignments.php
+  PASS  teacher/quizzes.php
+  PASS  teacher/grading.php
+  PASS  teacher/announcements.php
+  PASS  teacher/discussions.php
+  PASS  teacher/messages.php
+  PASS  teacher/meetings.php
+  PASS  teacher/profile.php
+  PASS  teacher/change_password.php
+  PASS  teacher/notifications.php
+  PASS  teacher/student_details.php?id=1
+  PASS  teacher/add_module.php
+  PASS  teacher/edit_module.php?id=1
+  PASS  cannot open admin/dashboard.php
+  PASS  cannot open coordinator/dashboard.php
+  PASS  cannot open student/dashboard.php
+  PASS  cannot open parent/dashboard.php
+
+[alice.perera@learnflow.demo]
+  PASS  login as alice.perera@learnflow.demo
+  PASS  student/dashboard.php
+  PASS  student/courses.php
+  PASS  student/materials.php
+  PASS  student/tute_store.php
+  PASS  student/schedule.php
+  PASS  student/attendance.php
+  PASS  student/assignments.php
+  PASS  student/quizzes.php
+  PASS  student/exams.php
+  PASS  student/grades.php
+  PASS  student/progress.php
+  PASS  student/announcements.php
+  PASS  student/discussions.php
+  PASS  student/notifications.php
+  PASS  student/payments.php
+  PASS  student/receipts.php
+  PASS  student/profile.php
+  PASS  student/change_password.php
+  PASS  student/course_details.php?id=1&batch_id=1
+  PASS  student/assignment_details.php?id=1
+  PASS  student/discussion_details.php?id=1
+  PASS  payments/receipt.php?payment_id=1
+  PASS  cannot open admin/dashboard.php
+  PASS  cannot open coordinator/dashboard.php
+  PASS  cannot open teacher/dashboard.php
+  PASS  cannot open parent/dashboard.php
+
+[kamal.perera@learnflow.demo]
+  PASS  login as kamal.perera@learnflow.demo
+  PASS  parent/dashboard.php
+  PASS  parent/courses.php
+  PASS  parent/progress.php
+  PASS  parent/results.php
+  PASS  parent/assignments.php
+  PASS  parent/attendance.php
+  PASS  parent/announcements.php
+  PASS  parent/contact.php
+  PASS  parent/meetings.php
+  PASS  parent/payments.php
+  PASS  parent/receipts.php
+  PASS  parent/children.php
+  PASS  parent/emergency-contact.php
+  PASS  parent/profile.php
+  PASS  parent/change_password.php
+  PASS  parent/notifications.php
+  PASS  payments/receipt.php?payment_id=1
+  PASS  cannot open admin/dashboard.php
+  PASS  cannot open coordinator/dashboard.php
+  PASS  cannot open teacher/dashboard.php
+  PASS  cannot open student/dashboard.php
+
+[Admin levels]
+  PASS  finance officer gets 403 on admin/students.php
+  PASS  finance officer gets 403 on admin/approvals.php
+  PASS  finance officer gets 403 on admin/staff.php
+
+[Ownership]
+  PASS  kavindi.jay@learnflow.demo cannot open payments/receipt.php?payment_id=1
+  PASS  ayesha.g@learnflow.demo cannot open payments/receipt.php?payment_id=1
+
+175 / 175 checks passed

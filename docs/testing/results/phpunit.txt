@@ -1,0 +1,69 @@
+PHPUnit 10.5.66 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.2.34
+Configuration: /var/www/html/phpunit.xml
+
+...............................................                   47 / 47 (100%)
+
+Time: 00:00.198, Memory: 8.00 MB
+
+Crypto
+ ✔ Encrypt decrypt round trip
+ ✔ Unicode round trip
+ ✔ Each encryption uses a fresh iv
+ ✔ Null and empty are left alone
+ ✔ Legacy plain text is returned unchanged
+ ✔ Tampered ciphertext is rejected
+ ✔ Encrypted length fits the family doctor column
+ ✔ Blind index is deterministic and case insensitive
+
+Csrf
+ ✔ Token is random and stable per session
+ ✔ Field prints the hidden input
+ ✔ Is valid
+ ✔ No token in session never validates
+ ✔ Get requests are not checked
+
+Db Error Message
+ ✔ Business rule messages from repositories are shown
+ ✔ Duplicate and foreign key errors are translated
+ ✔ Raw sql errors never reach the user
+ ✔ Trigger messages from mysql are shown
+ ✔ Real unknown column error is hidden
+
+Helpers
+ ✔ Escape blocks html injection
+ ✔ Config dot notation
+ ✔ Url building
+ ✔ Money and amount
+ ✔ Format date
+ ✔ Initials
+ ✔ Role label
+ ✔ Status badge tones
+ ✔ Inline safe mime
+ ✔ Intended url only allows the users own portal
+ ✔ Luhn check for demo cards
+
+Rate Limiter
+ ✔ Account is locked after max failures
+ ✔ Locked account is locked from any ip
+ ✔ Successful login clears failures
+ ✔ Shared ip is only locked after the higher ip limit
+ ✔ Password reset requests do not lock login
+
+Validator
+ ✔ Required field missing or blank fails
+ ✔ Values are trimmed and non strings are empty
+ ✔ Max counts multibyte characters
+ ✔ Email
+ ✔ Phone accepts sri lankan and international formats
+ ✔ Nic old and new formats
+ ✔ Date rejects impossible dates
+ ✔ Time
+ ✔ In is strict
+ ✔ Numeric range
+ ✔ Password policy
+ ✔ Matches and custom check
+ ✔ Only the first error per field is kept
+
+OK (47 tests, 137 assertions)

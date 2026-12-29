@@ -1,0 +1,49 @@
+# LearnFlow local environment: PHP 8.2 + Apache and MySQL 8.0.
+#
+#   docker compose up -d --build     -> http://localhost:8090
+#   docker compose down -v           -> stop and wipe the database (re-imports on next start)
+#
+# The database is created from database/learnflow_db.sql and seeded from
+# database/seed_data.sql the first time the MySQL volume is empty.
+services:
+  db:
+    image: mysql:8.0
+    container_name: learnflow-db
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: learnflow_db
+      TZ: Asia/Colombo
+    command: ["--default-time-zone=+05:30"]
+    ports:
+      - "3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/learnflow_db.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/seed_data.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  web:
+    build: ./docker
+    container_name: learnflow-web
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: root
+      DB_NAME: learnflow_db
+      APP_ENV: local
+      APP_DEBUG: "false"
+    ports:
+      - "8090:80"
+    volumes:
+      - ./:/var/www/html
+
+volumes:
+  db_data:
